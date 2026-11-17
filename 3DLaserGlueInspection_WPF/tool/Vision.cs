@@ -2055,13 +2055,24 @@ namespace _3DLaserGlueInspection
         }
     }
 
+    /// <summary>
+    /// 保存单个产品的图片存储选项和每日磁盘清理时间，由产品目录中的 OtherSet.xml 持久化。
+    /// 图片按保存根目录、产品名、日期分层存放；清理服务合并同一磁盘的保存目录，保留当天数据。
+    /// </summary>
+    /// <remarks>此类型只保存配置，不持有文件句柄。设置窗口修改实例，后台服务重新读取已保存的 XML，避免并发共享可变配置。</remarks>
     [Serializable]
     public class OtherSet
     {
-        //保存图片
+        /// <summary>是否保存检测结果为 NG 的图片及配套姿态数据。</summary>
         public bool SaveNGImage = true;
+        /// <summary>是否保存检测结果为 OK 的图片及配套姿态数据。</summary>
         public bool SaveOKImage = true;
+        /// <summary>图片保存根目录；其下依次为产品名、yyyy-MM-dd 日期及检测记录目录。</summary>
         public string SaveImagePath = "D:\\image";
+        /// <summary>每日自动清理的本地小时，范围为 0～23；旧配置缺省为 18。</summary>
+        public int ImageCleanupHour = 18;
+        /// <summary>每日自动清理的分钟，范围为 0～59；旧配置缺省为 30。</summary>
+        public int ImageCleanupMinute = 30;
     }
 
     /// <summary>

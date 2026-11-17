@@ -443,17 +443,24 @@
                     <TabItem Header="{x:Static resx:LanguageDict.OtherSet}" Template="{StaticResource TabItemTemplate}" Foreground="White" Background="#FF2A3440" FontSize="14">
                         <Grid >
 
-                            <Border BorderBrush="White" BorderThickness="1" Margin="5,10,5,0" Height="115" VerticalAlignment="Top">
+                            <Border BorderBrush="White" BorderThickness="1" Margin="5,10,5,0" Height="185" VerticalAlignment="Top">
                                 <Grid x:Name="saveImageGrid" ShowGridLines="True">
                                     <CheckBox  x:Name="saveOKImageCheck" Content="{x:Static resx:LanguageDict.SaveOKImg}" HorizontalAlignment="Left" Margin="20,16,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
                                     <Label  Content="{x:Static resx:LanguageDict.SaveDir}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="20,69,0,0" VerticalAlignment="Top"/>
                                     <TextBox x:Name="saveImageDirTextBox" FontSize="14"  HorizontalAlignment="Left" Margin="91,72,0,0" TextWrapping="Wrap" Text="" VerticalAlignment="Top" Width="145"/>
-                                    <CheckBox  x:Name="saveNGImageCheck" Content="{x:Static resx:LanguageDict.SaveNGImg}" HorizontalAlignment="Left" Margin="20,0,0,0" VerticalAlignment="Center" FontSize="14" Foreground="White" />
+                                    <CheckBox  x:Name="saveNGImageCheck" Content="{x:Static resx:LanguageDict.SaveNGImg}" HorizontalAlignment="Left" Margin="20,43,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
+                                    <Label Content="自动清理时间" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,106,0,0" VerticalAlignment="Top"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="112,109,0,0" ToolTip="每天按本地时间执行；修改后请保存产品参数。">
+                                        <ComboBox x:Name="imageCleanupHourComboBox" Width="54" FontSize="14"/>
+                                        <TextBlock Text=":" Foreground="White" FontSize="14" Margin="4,0" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="imageCleanupMinuteComboBox" Width="54" FontSize="14"/>
+                                    </StackPanel>
+                                    <TextBlock Text="磁盘已用空间 &gt;80% 时，按最旧日期清理。&#10;保留当天图片，直至占用低于 80%。" Foreground="White" FontSize="12" Margin="10,143,5,0" VerticalAlignment="Top" TextWrapping="Wrap"/>
 
                                 </Grid>
                             </Border>
 
-                            <Border BorderBrush="White" BorderThickness="1" Height="330" Margin="5,170,5,0" VerticalAlignment="Top">
+                            <Border BorderBrush="White" BorderThickness="1" Height="330" Margin="5,240,5,0" VerticalAlignment="Top">
                                 <Grid x:Name="glueLenthGrid" ShowGridLines="True" >
                                     <Button x:Name="glueLenthDetButton" Content="{x:Static resx:LanguageDict.GlueLenthDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="6,181,0,0" Click="glueLenthDetButton_Click"/>
                                     <Label Content="{x:Static resx:LanguageDict.GlueWidthThre}" FontSize="14" Foreground="White" Margin="0,10,99,0" VerticalAlignment="Top" HorizontalAlignment="Right" Width="153"/>
@@ -477,16 +484,16 @@
                                     <Label Content="{x:Static resx:LanguageDict.OverlapEndID}" FontSize="14" Foreground="White" Margin="0,290,99,0" VerticalAlignment="Top" HorizontalAlignment="Right" RenderTransformOrigin="0.486,2.036" Width="153"/>
                                 </Grid>
                             </Border>
-                            <CheckBox  x:Name="useOverlappingAdhesiveLehgthDetecctCheck" Content="{x:Static resx:LanguageDict.EnableOverlappingAdhesiveLengthDetection}" HorizontalAlignment="Left" Margin="10,140,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
+                            <CheckBox  x:Name="useOverlappingAdhesiveLehgthDetecctCheck" Content="{x:Static resx:LanguageDict.EnableOverlappingAdhesiveLengthDetection}" HorizontalAlignment="Left" Margin="10,210,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
 
-                            <Border BorderBrush="White" BorderThickness="1" Height="55" Margin="5,510,5,0" VerticalAlignment="Top" IsEnabled="{Binding IsEnabled, ElementName=publicParaGridBox}">
+                            <Border BorderBrush="White" BorderThickness="1" Height="55" Margin="5,580,5,0" VerticalAlignment="Top" IsEnabled="{Binding IsEnabled, ElementName=publicParaGridBox}">
                                 <Grid ToolTip="{x:Static resx:LanguageDict.ConsecutiveNGCountDescription}">
                                     <Label Content="{x:Static resx:LanguageDict.ConsecutiveNGCount}" FontSize="14" Foreground="White" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
                                     <TextBox x:Name="consecutiveNGCountNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,0,0,0" Text="5" VerticalAlignment="Center" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="consecutiveNGCountNumericUpDown_PreviewTextInput" LostFocus="consecutiveNGCountNumericUpDown_LostFocus" />
                                 </Grid>
                             </Border>
 
-                            <Button x:Name="moveImageParametersButton" Content="图片参数移动" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="28" Width="140" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="10,580,0,0" Click="moveImageParametersButton_Click" ToolTip="移动当前检测段、当前选中相机的连续图片参数。目标范围原有参数将被覆盖，空出的源位置恢复为默认参数。">
+                            <Button x:Name="moveImageParametersButton" Content="图片参数移动" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="28" Width="140" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="10,650,0,0" Click="moveImageParametersButton_Click" ToolTip="移动当前检测段、当前选中相机的连续图片参数。目标范围原有参数将被覆盖，空出的源位置恢复为默认参数。">
                                 <Button.Style>
                                     <Style TargetType="Button">
                                         <Style.Triggers>

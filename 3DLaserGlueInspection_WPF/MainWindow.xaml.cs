@@ -42,6 +42,8 @@ namespace _3DLaserGlueInspection
         MainWindowModel model;
         bool stop = true;
         Thread mainThread = null;
+        /// <summary>独立于检测启停的图片清理服务；窗口加载时创建，关闭时请求停止并释放计时器。</summary>
+        private ImageCleanupService imageCleanupService;
 
         //JAKARobot robot = new JAKARobot();
 
@@ -126,7 +128,7 @@ namespace _3DLaserGlueInspection
             }
         }
         /// <summary>
-        /// 主窗口加载后绑定图像、点云及相机数量通知，完成显示订阅后自动调用启停入口启动主流程。
+        /// 主窗口加载后绑定图像、点云及相机数量通知，创建独立的每日图片清理服务，再自动调用启停入口启动主流程。
         /// 自动启动复用按钮入口的仿真路径检查、线程检查和菜单状态控制，与 PI 调试版本保持一致。
         /// </summary>
         /// <param name="sender">触发 Loaded 事件的主窗口，本方法不读取该参数。</param>
@@ -164,8 +166,33 @@ namespace _3DLaserGlueInspection
                 Dispatcher.Invoke(() => Adjust2DResultDataGridColumns(count));
             };
 
+            imageCleanupService = new ImageCleanupService(GetImageCleanupConfigFiles, WriteImageCleanupLog,
+                System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data", "ImageCleanupState.xml"));
+
             // 显示订阅完成后复用现有启动入口，保持参数校验和运行状态控制一致。
             ButtonRun_Click(null, null);
+        }
+
+        /// <summary>从独立加载的产品列表生成图片存储配置路径快照，供后台服务读取已保存的清理时间和保存目录。</summary>
+        /// <returns>当前所有产品的 OtherSet.xml 绝对路径数组；没有产品时为空数组。</returns>
+        /// <exception cref="IOException">产品列表及其既有备份均无法加载。</exception>
+        /// <remarks>由清理线程调用，不访问 UI 或主流程中的可变产品集合，不加载图像和检测参数。</remarks>
+        private IEnumerable<string> GetImageCleanupConfigFiles()
+        {
+            var products = new CarNameIdSet();
+            if (!products.Load())
+                throw new IOException("无法加载自动清理所需的产品列表：" + products.ErrMsg);
+            return products.Cars.Values.Select(product => System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "Data", "Project", product.Name, "OtherSet.xml")).ToArray();
+        }
+
+        /// <summary>将后台清理结果直接写入现有运行日志，避免清理线程同步等待界面更新。</summary>
+        /// <param name="message">清理过程、磁盘比例、删除目录或异常信息。</param>
+        /// <param name="warning">true 写入警告及错误日志，false 写入普通运行日志。</param>
+        /// <remarks>在后台线程调用，文件写入由模型既有日志锁串行化；写入异常由服务日志边界记录。</remarks>
+        private void WriteImageCleanupLog(string message, bool warning)
+        {
+            model.WriteLog("[图片自动清理] " + message, warning ? LogType.warn : LogType.normal, DateTime.Now);
         }
 
         /// <summary>将 PI 接收数据转换为十六进制日志，添加当前 VIN 和调用信息后，按原始收发时间写入日志文件。</summary>
@@ -188,13 +215,14 @@ namespace _3DLaserGlueInspection
             model.WriteLog(message, LogType.normal, e.Timestamp);
         }
 
-        /// <summary>窗口关闭时请求主流程停止，并解除运行完成和 PI 收发日志订阅，避免退出期间继续回调窗口。</summary>
+        /// <summary>窗口关闭时请求主流程及图片清理停止，并解除运行完成和 PI 收发日志订阅，避免退出期间继续回调窗口。</summary>
         /// <param name="sender">正在关闭的主窗口，本方法不读取该参数。</param>
         /// <param name="e">WPF 关闭事件参数，本方法不更改取消状态。</param>
         /// <remarks>仅在 UI 线程调用；此处不等待主线程退出，通讯和相机仍由主流程的 finally 负责关闭。</remarks>
         private void Window_Closing(object sender, CancelEventArgs e)
         {
             model.stop = true;
+            imageCleanupService?.Dispose();
             model.RunFinished -= OnRunFinished;
             if (model.plc is PISerialPort piSerialPort)
             {

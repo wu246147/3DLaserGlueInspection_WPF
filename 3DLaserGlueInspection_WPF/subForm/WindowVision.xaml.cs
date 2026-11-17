@@ -862,6 +862,8 @@ namespace _3DLaserGlueInspection.subForm
             //    contextMenuStrip.Items.Add(toolRange);
             //}
         }
+        /// <summary>订阅图片保存选项及清理时间变化，使用户修改进入当前产品的待保存配置。</summary>
+        /// <remarks>仅在 UI 线程、控件已回填后调用；切换产品前须由 UnLoadUpDataSet 解除订阅。</remarks>
         void LoadUpDataSet()
         {
             saveNGImageCheck.Checked += UpDataSet;
@@ -870,7 +872,11 @@ namespace _3DLaserGlueInspection.subForm
             saveOKImageCheck.Unchecked += UpDataSet;
 
             saveImageDirTextBox.TextChanged += UpDataSet;
+            imageCleanupHourComboBox.SelectionChanged += UpDataSet;
+            imageCleanupMinuteComboBox.SelectionChanged += UpDataSet;
         }
+        /// <summary>解除图片存储和清理时间的变化订阅，防止回填新产品控件时误改配置。</summary>
+        /// <remarks>仅在 UI 线程调用；与 LoadUpDataSet 成对使用，不释放产品资源。</remarks>
         void UnLoadUpDataSet()
         {
             saveNGImageCheck.Checked -= UpDataSet;
@@ -879,7 +885,13 @@ namespace _3DLaserGlueInspection.subForm
             saveOKImageCheck.Unchecked -= UpDataSet;
 
             saveImageDirTextBox.TextChanged -= UpDataSet;
+            imageCleanupHourComboBox.SelectionChanged -= UpDataSet;
+            imageCleanupMinuteComboBox.SelectionChanged -= UpDataSet;
         }
+        /// <summary>将图片保存开关、路径及有效的时分选择写入当前产品配置，并标记为未保存。</summary>
+        /// <param name="sender">触发变化的控件；本方法统一读取所有图片保存控件，不依赖此参数。</param>
+        /// <param name="e">文本、勾选或选择变化的事件信息；本方法不修改事件状态。</param>
+        /// <remarks>仅在 UI 线程执行；没有选中产品时忽略，不直接写磁盘，后台服务只读取随后保存的配置。</remarks>
         void UpDataSet(object sender, EventArgs e)
         {
             if (set != null)
@@ -888,6 +900,11 @@ namespace _3DLaserGlueInspection.subForm
                 set.OtherSet.SaveNGImage = (bool)saveNGImageCheck.IsChecked;
                 set.OtherSet.SaveOKImage = (bool)saveOKImageCheck.IsChecked;
                 set.OtherSet.SaveImagePath = saveImageDirTextBox.Text;
+                if (imageCleanupHourComboBox.SelectedIndex >= 0 && imageCleanupMinuteComboBox.SelectedIndex >= 0)
+                {
+                    set.OtherSet.ImageCleanupHour = imageCleanupHourComboBox.SelectedIndex;
+                    set.OtherSet.ImageCleanupMinute = imageCleanupMinuteComboBox.SelectedIndex;
+                }
             }
         }
 
@@ -1670,7 +1687,7 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
-        /// <summary>切换车型并加载其参数，重新计算已加载图片与新车型参数的临时对应关系。</summary>
+        /// <summary>切换车型并加载其参数，回填图片保存及每日清理时间，重新计算已加载图片与新车型参数的临时对应关系。</summary>
         /// <param name="sender">车型选择控件，不读取其实例。</param>
         /// <param name="e">选择变化事件，不修改事件标记。</param>
         /// <remarks>UI 线程调用；沿用既有未保存参数提示及车型资源释放流程。</remarks>
@@ -1725,6 +1742,10 @@ namespace _3DLaserGlueInspection.subForm
                 saveNGImageCheck.IsChecked = set.OtherSet.SaveNGImage;
                 saveOKImageCheck.IsChecked = set.OtherSet.SaveOKImage;
                 saveImageDirTextBox.Text = set.OtherSet.SaveImagePath;
+                imageCleanupHourComboBox.ItemsSource = Enumerable.Range(0, 24).Select(value => value.ToString("00")).ToArray();
+                imageCleanupMinuteComboBox.ItemsSource = Enumerable.Range(0, 60).Select(value => value.ToString("00")).ToArray();
+                imageCleanupHourComboBox.SelectedIndex = set.OtherSet.ImageCleanupHour >= 0 && set.OtherSet.ImageCleanupHour < 24 ? set.OtherSet.ImageCleanupHour : 18;
+                imageCleanupMinuteComboBox.SelectedIndex = set.OtherSet.ImageCleanupMinute >= 0 && set.OtherSet.ImageCleanupMinute < 60 ? set.OtherSet.ImageCleanupMinute : 30;
                 LoadUpDataSet();
 
                 addButton.IsEnabled = deleteButton.IsEnabled = true;
