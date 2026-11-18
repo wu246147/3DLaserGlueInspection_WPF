@@ -1524,7 +1524,83 @@ namespace _3DLaserGlueInspection
             return maxDistance <= maxAllowedDistance;
         }
 
-        public static void singleFrameDetAndResult(Mat OutLine,ImageSet imageSet,CutSet cutSet, ref bool singleFrameExistGlue, ref Data resultData, ref BResult bResult, ref Mat outMaxRegion, ref Mat outRegionRectangle2, Mat bubblePoints = null, Action<string> detectionTrace = null, BaseLineResult baseLine = null)
+        /// <summary>
+        /// 执行单帧涂胶及气泡检测；启用独立 ROI 时先筛选去噪前的物理点，再单独去噪。
+        /// 基准线仍使用完整输入轮廓或已拟合直线，ROI 配置及点集错误明确返回 NG 并清空旧区域。
+        /// </summary>
+        /// <param name="OutLine">完整的检测轮廓，可已去噪，供旧坐标基准框选点；关闭独立 ROI 时也用于涂胶检测。</param>
+        /// <param name="imageSet">当前图片检测配置，不允许为空；调用期间不得并发修改。</param>
+        /// <param name="cutSet">当前检测段配置，scaleSize 表示每毫米的轮廓坐标单位。</param>
+        /// <param name="singleFrameExistGlue">输出本帧是否检出有效胶区域，失败时为 false。</param>
+        /// <param name="resultData">输出尺寸、基准线、气泡结果及 ROI 错误；替换旧结果。</param>
+        /// <param name="bResult">输出尺寸和整体判定；ROI 无效或轮廓不足时整体为 NG。</param>
+        /// <param name="outMaxRegion">接收胶区域点的 Mat，须已创建且由调用方释放；失败时清空。</param>
+        /// <param name="outRegionRectangle2">接收胶外接矩形的 Mat，须已创建且由调用方释放；失败时清空。</param>
+        /// <param name="bubblePoints">完整的、已矫正但未去噪的轮廓；独立 ROI 启用时必须与原图点逐行对应。</param>
+        /// <param name="detectionTrace">可选的同步诊断回调，在调用线程执行；为空时不回调。</param>
+        /// <param name="baseLine">原图基准框拟合并转换到本次物理坐标的直线；旧轮廓坐标模式可为空。</param>
+        /// <param name="glueRoi">本帧原图点筛选索引，关闭独立 ROI 时可为空；启用后缺失或无效均判 NG。</param>
+        /// <remarks>只释放本方法创建的临时 Mat；调用方须独占输出对象，并保证输入 Mat 在调用期间有效。</remarks>
+        public static void singleFrameDetAndResult(Mat OutLine,ImageSet imageSet,CutSet cutSet, ref bool singleFrameExistGlue, ref Data resultData, ref BResult bResult, ref Mat outMaxRegion, ref Mat outRegionRectangle2, Mat bubblePoints = null, Action<string> detectionTrace = null, BaseLineResult baseLine = null, ImageGlueRoiSelection glueRoi = null)
+        {
+            if (!imageSet.isUseGlueRoi)
+            {
+                DetectFrameContours(OutLine, OutLine, imageSet, cutSet, ref singleFrameExistGlue, ref resultData,
+                    ref bResult, ref outMaxRegion, ref outRegionRectangle2, bubblePoints, detectionTrace, baseLine);
+                return;
+            }
+
+            string error = glueRoi == null ? "缺少独立涂胶检测 ROI 的原图点索引，请重新提取当前图片轮廓。" : glueRoi.Error;
+            if (error == null)
+            {
+                Mat filtered = null;
+                try
+                {
+                    using (Mat selected = glueRoi.Select(bubblePoints))
+                    {
+                        if (imageSet.离散去噪)
+                            TrajectoryDiscreteFilter(selected, out filtered, imageSet.分段距离 * cutSet.scaleSize, imageSet.成段点数);
+                        else
+                            filtered = selected.Clone();
+                        if (filtered.Empty())
+                            error = "独立涂胶检测 ROI 内去噪后的轮廓为空，请调整蓝色框或去噪参数。";
+                        else
+                        {
+                            DetectFrameContours(OutLine, filtered, imageSet, cutSet, ref singleFrameExistGlue, ref resultData,
+                                ref bResult, ref outMaxRegion, ref outRegionRectangle2, selected, detectionTrace, baseLine);
+                            return;
+                        }
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    error = ex.Message;
+                }
+                finally { filtered?.Dispose(); }
+            }
+            singleFrameExistGlue = false;
+            outMaxRegion.Create(0, 0, MatType.CV_64FC1);
+            outRegionRectangle2.Create(0, 0, MatType.CV_64FC1);
+            resultData = new Data { glueRoiError = error, glueWidthSide = GetGlueWidthSide(imageSet) };
+            bResult = new BResult { Result = false, glueWidth = false, glueHeight = false, glueArea = false, bubbleResult = false };
+            detectionTrace?.Invoke(error);
+        }
+
+        /// <summary>用完整轮廓拟合基准线，再仅对指定涂胶轮廓执行高度筛选、半侧选择和尺寸判定。</summary>
+        /// <param name="OutLine">完整轮廓，仅旧坐标基准框拟合使用；不受独立涂胶框限制。</param>
+        /// <param name="gluePoints">本次涂胶检测轮廓，与基准线使用同一坐标系，已完成必要的 ROI 筛选及去噪。</param>
+        /// <param name="imageSet">当前图片检测参数，调用期间不得并发修改。</param>
+        /// <param name="cutSet">检测段配置，提供坐标单位与毫米的换算倍数。</param>
+        /// <param name="singleFrameExistGlue">输出是否检出正面积的有效胶区域。</param>
+        /// <param name="resultData">输出测量数据，替换调用方的旧结果。</param>
+        /// <param name="bResult">输出各检测项和整体判定。</param>
+        /// <param name="outMaxRegion">输出胶区域，Mat 由调用方创建并释放。</param>
+        /// <param name="outRegionRectangle2">输出胶外接矩形，Mat 由调用方创建并释放。</param>
+        /// <param name="bubblePoints">气泡检测的去噪前轮廓；为空时使用 gluePoints。</param>
+        /// <param name="detectionTrace">可为空的诊断回调，同步在当前线程执行。</param>
+        /// <param name="baseLine">可为空的原图基准线结果，坐标必须与 gluePoints 一致。</param>
+        /// <remarks>临时筛选点在方法内释放；不拥有输入 Mat，输出对象不得被其他线程同时读写。</remarks>
+        private static void DetectFrameContours(Mat OutLine, Mat gluePoints, ImageSet imageSet, CutSet cutSet, ref bool singleFrameExistGlue, ref Data resultData, ref BResult bResult, ref Mat outMaxRegion, ref Mat outRegionRectangle2, Mat bubblePoints, Action<string> detectionTrace, BaseLineResult baseLine)
         {
 
             bool existGlue = false;
@@ -1596,7 +1672,7 @@ namespace _3DLaserGlueInspection
                         return;
                     }
 
-                    Vision.FilterPointsByLine(OutLine.CvPtr, item0, item1, item2, item3,
+                    Vision.FilterPointsByLine(gluePoints.CvPtr, item0, item1, item2, item3,
                         imageSet.distBaseLineThre * cutSet.scaleSize, selectSpongeStripPoints.CvPtr);
                     detectionTrace?.Invoke($"忽略高度 {imageSet.distBaseLineThre:F3} mm 后剩 {selectSpongeStripPoints.Rows} 点");
 
@@ -1645,7 +1721,7 @@ namespace _3DLaserGlueInspection
             }
             else
             {
-                int status = Vision.singleFrameDet(OutLine.CvPtr, out existGlue, out centerX, out centerY, out phi, out width, out height, out maxArea,
+                int status = Vision.singleFrameDet(gluePoints.CvPtr, out existGlue, out centerX, out centerY, out phi, out width, out height, out maxArea,
                 outMaxRegion.CvPtr, outRegionRectangle2.CvPtr, imageSet.isUseAngleOpt, false);
                 if (!existGlue || maxArea <= 0)
                     detectionTrace?.Invoke($"轮廓 {OutLine.Rows} 点，区域构建失败（状态 {status}）");
@@ -1669,7 +1745,7 @@ namespace _3DLaserGlueInspection
             double bubblePointDistanceThreshold = imageSet.bubblePointMinDistance * cutSet.scaleSize;
             if (imageSet.isUseBubbleDet)
             {
-                bubbleResult = DetectBubble(bubblePoints ?? OutLine, bubblePointDistanceThreshold,
+                bubbleResult = DetectBubble(bubblePoints ?? gluePoints, bubblePointDistanceThreshold,
                     out bubblePointDistance, out bubbleGapStartX, out bubbleGapStartY,
                     out bubbleGapEndX, out bubbleGapEndY, out bubbleGapPointValid);
             }
@@ -2208,6 +2284,12 @@ namespace _3DLaserGlueInspection
     }
 
     [Serializable]
+    /// <summary>一张图片的可序列化检测配置，保存轮廓提取、公差、尺寸矫正、基准线及独立涂胶 ROI。</summary>
+    /// <remarks>
+    /// 原裁剪范围使用归一化原图坐标；glueRoiRegion 使用示教原图的像素坐标，须与记录的宽高一致且不可旋转。
+    /// 基准框通过 baseLineInImageCoordinates 区分历史轮廓坐标和原图坐标；各框由本实例独占，复制时应调用 Clone。
+    /// 配置可变，UI 编辑和后台检测不可并发修改同一实例；不持有需释放的图像资源。
+    /// </remarks>
     public class ImageSet
     {
         public int Index;
@@ -2231,6 +2313,14 @@ namespace _3DLaserGlueInspection
         public double? greenAreaMin, greenAreaMax;
         public bool 启用裁剪 = false;
         public double LeftX = 0.25, TopY = 0.25, RightX = 0.75, DownY = 0.75;
+        /// <summary>是否在轮廓提取后独立限制涂胶及气泡检测范围；旧配置默认关闭，不影响基准线。</summary>
+        public bool isUseGlueRoi = false;
+        /// <summary>原图像素坐标下的蓝色涂胶检测框，Angle 必须为零；未示教时为空。</summary>
+        public RectData glueRoiRegion;
+        /// <summary>蓝框示教时的原图宽度，单位为像素；零表示未示教。</summary>
+        public int glueRoiImageWidth;
+        /// <summary>蓝框示教时的原图高度，单位为像素；零表示未示教。</summary>
+        public int glueRoiImageHeight;
         public bool 离散去噪 = false;
         public double 分段距离 = 1.5;
         public int 成段点数 = 3;
@@ -2278,12 +2368,16 @@ namespace _3DLaserGlueInspection
             this.Index = index;
         }
         ImageSet() { }
+        /// <summary>复制当前图片参数，并独立复制尺寸矩阵、基准框和涂胶框，供参数复制及移动使用。</summary>
+        /// <returns>不共享可变框对象和尺寸矩阵的新参数；修改副本不会改变源参数。</returns>
+        /// <remarks>不分配非托管资源；调用时源参数不得被其他线程同时修改。</remarks>
         public ImageSet Clone()
         {
             var clone = (ImageSet)MemberwiseClone();
             clone.sizeCorrectionMatrix = sizeCorrectionMatrix?.Clone();
             clone.baseLineRegion1 = Vision.CloneBaseLineRegion(baseLineRegion1);
             clone.baseLineRegion2 = Vision.CloneBaseLineRegion(baseLineRegion2);
+            clone.glueRoiRegion = Vision.CloneBaseLineRegion(glueRoiRegion);
             return clone;
         }
     }
@@ -2311,12 +2405,16 @@ namespace _3DLaserGlueInspection
     }
 
     [Serializable]
+    /// <summary>一帧涂胶测量数据，包含毫米尺寸、轮廓坐标下的中心和基准线，以及气泡及独立 ROI 的诊断结果。</summary>
+    /// <remarks>由检测过程按帧创建，尺寸默认负值表示未检出；glueRoiError 非空时该帧必须判 NG。对象可变，不持有非托管资源。</remarks>
     public class Data
     {
         public double row = -1, column = -1;
         public double glueHeight = -1;
         public double glueWidth = -1;
         public double glueArea = -1;
+        /// <summary>独立涂胶 ROI 的配置或点集错误；空值表示未发生此类错误，供日志和结果画面提示。</summary>
+        public string glueRoiError;
         // 与最终 glueWidth 对应的矩形方向，单位为弧度；无有效检测时禁止用于矫正。
         public double glueWidthAngle = double.NaN;
         // 本次结果的胶宽检测方式：0 整胶，1 左侧，2 右侧。
@@ -2340,6 +2438,9 @@ namespace _3DLaserGlueInspection
         public double bubbleGapEndY = 0;
 
         // 深复制
+        /// <summary>按值复制本帧测量、基准线和诊断数据，供结果显示及复检归档使用。</summary>
+        /// <returns>与当前帧值相同的新结果；字符串不可变，无需额外资源释放。</returns>
+        /// <remarks>调用期间源结果不得被其他线程修改。</remarks>
         public Data Clone()
         {
             return new Data 
@@ -2349,6 +2450,7 @@ namespace _3DLaserGlueInspection
                 glueHeight = this.glueHeight,
                 glueWidth = this.glueWidth,
                 glueArea = this.glueArea,
+                glueRoiError = this.glueRoiError,
                 glueWidthAngle = this.glueWidthAngle,
                 glueWidthSide = this.glueWidthSide,
                 item0 = this.item0,

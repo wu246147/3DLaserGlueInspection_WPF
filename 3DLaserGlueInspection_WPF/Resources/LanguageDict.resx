@@ -1557,4 +1557,16 @@
   <data name="GreenRangeDescription" xml:space="preserve">
     <value>绿色范围内为正常；超出绿色范围但仍在黄色范围内为轻微偏离，目前不触发操作；超出黄色范围为异常，按原有逻辑报警。绿色范围通常包含在黄色范围内，目前仅供设置和保存。</value>
   </data>
+  <data name="EnableGlueRoi" xml:space="preserve">
+    <value>启用独立涂胶检测ROI</value>
+  </data>
+  <data name="ShowGlueRoi" xml:space="preserve">
+    <value>显示独立涂胶检测ROI</value>
+  </data>
+  <data name="ResetGlueRoi" xml:space="preserve">
+    <value>重置原图涂胶检测ROI</value>
+  </data>
+  <data name="GlueRoiDescription" xml:space="preserve">
+    <value>在原图上编辑蓝色矩形，可移动和缩放，不可旋转。轮廓提取后仅使用框内点检测涂胶及气泡，基准线不受影响。蓝框应位于原有裁剪范围内；右键启用项可复制配置，右键显示项可重置蓝框。</value>
+  </data>
 </root>

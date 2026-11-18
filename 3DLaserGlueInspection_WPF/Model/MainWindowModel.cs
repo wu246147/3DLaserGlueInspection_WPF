@@ -2650,7 +2650,10 @@ namespace _3DLaserGlueInspection
                                                                     ref singleFrameExistGlue, ref resultData, ref bResult,
                                                                     ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
                                                                     baseLine: Vision.PrepareImageBaseLine(dictImage[imageKey], item.Value, hCamPar, LightInCam, imageSet, cutSet,
-                                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy));
+                                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                                                    glueRoi: ImageGlueRoiSelection.Create(xy, item.Value, imageSet, dictImage[imageKey].Cols, dictImage[imageKey].Rows));
+                                                                if (!string.IsNullOrEmpty(resultData.glueRoiError))
+                                                                    ShowMessage($"{item.Key} 参数 {parameterId}：{resultData.glueRoiError}", LogType.ng);
                                                             }
                                                             finally
                                                             {

@@ -1560,4 +1560,16 @@ on Original Image</value>
   <data name="GreenRangeDescription" xml:space="preserve">
     <value>Within green: normal. Outside green but within yellow: slight deviation, with no action currently. Outside yellow: abnormal, following the existing alarm logic. The green range is normally contained within the yellow range and is currently saved for future use.</value>
   </data>
+  <data name="EnableGlueRoi" xml:space="preserve">
+    <value>Enable independent glue ROI</value>
+  </data>
+  <data name="ShowGlueRoi" xml:space="preserve">
+    <value>Show independent glue ROI</value>
+  </data>
+  <data name="ResetGlueRoi" xml:space="preserve">
+    <value>Reset glue ROI on original image</value>
+  </data>
+  <data name="GlueRoiDescription" xml:space="preserve">
+    <value>Edit the blue rectangle on the original image. Move and resize only; rotation is disabled. After contour extraction, only points inside this ROI are used for glue and bubble detection. Baseline fitting is unchanged. Keep it within the original crop. Right-click Enable to copy, or Show to reset.</value>
+  </data>
 </root>

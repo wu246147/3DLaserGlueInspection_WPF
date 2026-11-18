@@ -113,9 +113,12 @@ namespace _3DLaserGlueInspection.subForm
         bool isUpdatingRoiControls;
 
 
+        /// <summary>创建视觉参数窗口，初始化原图 ROI 编辑事件、参数复制菜单及控件初始状态。</summary>
+        /// <remarks>必须在 WPF UI 线程创建；窗口关闭时由原有生命周期逻辑释放其持有的图像和点云。</remarks>
         public WindowVision()
         {
             InitializeComponent();
+            InitializeGlueRoiControls();
             hWindowModel.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(BaseLineMouseDown), true);
             hWindowModel.AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler(BaseLineMouseUp), true);
             var resetBaseLineMenu = new System.Windows.Controls.ContextMenu();
@@ -908,8 +911,12 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>订阅当前参数控件变化，包括独立涂胶 ROI 启用事件，使编辑写入当前图片参数。</summary>
+        /// <remarks>仅在 UI 线程且参数回填完成后调用；与 UnLoadUpData 配对，避免切换图片时误写其他帧。</remarks>
         void LoadUpData()
         {
+            useGlueRoiCheck.Checked += GlueRoiEnabledChanged;
+            useGlueRoiCheck.Unchecked += GlueRoiEnabledChanged;
             enableCam1Check.Checked += UpData;
             enableCam2Check.Checked += UpData;
             enableCam3Check.Checked += UpData;
@@ -1011,8 +1018,12 @@ namespace _3DLaserGlueInspection.subForm
 
 
         }
+        /// <summary>解除当前参数控件的变化订阅，包括独立涂胶 ROI，避免回填期间触发配置修改。</summary>
+        /// <remarks>仅在 UI 线程、切换图片参数前调用；不释放图像，也不清除参数。</remarks>
         void UnLoadUpData()
         {
+            useGlueRoiCheck.Checked -= GlueRoiEnabledChanged;
+            useGlueRoiCheck.Unchecked -= GlueRoiEnabledChanged;
             enableCam1Check.Checked -= UpData;
             enableCam2Check.Checked -= UpData;
             enableCam3Check.Checked -= UpData;
@@ -1177,6 +1188,9 @@ namespace _3DLaserGlueInspection.subForm
                 }
             }
         }
+        /// <summary>将当前界面可编辑值写入指定图片参数，供保存和批量参数复制复用。</summary>
+        /// <param name="imageSet">接收控件值的图片参数，不允许为空；几何框由各自的保存或复制逻辑处理。</param>
+        /// <remarks>仅在 UI 线程调用；同步更新参数但不直接写入文件，沿用原有数值输入错误处理。</remarks>
         private void Copy(ImageSet imageSet)
         {
             try
@@ -1208,6 +1222,7 @@ namespace _3DLaserGlueInspection.subForm
                 imageSet.greenAreaMin = Convert.ToDouble(greenGlueAreaMinNumericUpDown.Text);
                 imageSet.greenAreaMax = Convert.ToDouble(greenGlueAreaMaxNumericUpDown.Text);
                 imageSet.启用裁剪 = (bool)useCroppintCheck.IsChecked;
+                imageSet.isUseGlueRoi = useGlueRoiCheck.IsChecked == true;
                 imageSet.LeftX = Convert.ToDouble(leftRangeMinNumericUpDown.Text);
                 imageSet.RightX = Convert.ToDouble(leftRangeMaxNumericUpDown.Text);
                 imageSet.TopY = Convert.ToDouble(topRangeMinNumericUpDown.Text);
@@ -1258,6 +1273,7 @@ namespace _3DLaserGlueInspection.subForm
             hWindowModel.RemoveRect("detRect");
             hWindowModel.RemoveRect("baseLineRegion1");
             hWindowModel.RemoveRect("baseLineRegion2");
+            hWindowModel.RemoveRect(GlueRoiId);
             camKey = null;
             bool existImage = false;
             bool showPara = false;
@@ -1466,6 +1482,7 @@ namespace _3DLaserGlueInspection.subForm
                     greenGlueAreaMinNumericUpDown.Text = (imageSet.greenAreaMin ?? imageSet.areaMin).ToString();
                     greenGlueAreaMaxNumericUpDown.Text = (imageSet.greenAreaMax ?? imageSet.areaMax).ToString();
                     useCroppintCheck.IsChecked = imageSet.启用裁剪;
+                    useGlueRoiCheck.IsChecked = imageSet.isUseGlueRoi;
                     leftRangeMinNumericUpDown.Text = imageSet.LeftX.ToString();
                     leftRangeMaxNumericUpDown.Text = imageSet.RightX.ToString();
                     topRangeMinNumericUpDown.Text = imageSet.TopY.ToString();
@@ -2239,9 +2256,13 @@ namespace _3DLaserGlueInspection.subForm
             currentSourceIDLabel.Content = dataScoreComboBox.SelectedIndex.ToString();
         }
 
+        /// <summary>保存当前原图的裁剪框、蓝色涂胶框及基准框，并记录基准框拖动后的示教尺寸。</summary>
+        /// <param name="updateControls">是否将原裁剪框的新位置同步回数值控件，默认不回填。</param>
+        /// <remarks>仅在 UI 线程、切换当前图像引用前调用；蓝框由当前 imageSet 持有，不按已变化的列表索引写回。</remarks>
         private void SaveOriginalImageRegions(bool updateControls = false)
         {
             SaveRoiRegion(updateControls);
+            SaveGlueRoiRegion();
             updateBaseLineRegion();
 
             try
@@ -2354,12 +2375,15 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>显示当前原图并按各自显示开关恢复裁剪框、蓝色涂胶框和基准框。</summary>
+        /// <remarks>仅在 UI 线程调用；图像由 Images 集合持有，本方法不释放或修改图像。</remarks>
         private void ShowOriginalImage()
         {
             if (hImage == null || hImage.IsDisposed || hImage.Empty()) return;
             hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(hImage).Clone());
             RefreshRoiRegion();
             RefreshCorrectionBaseLineRegions();
+            RefreshGlueRoiRegion();
         }
 
         private void showRangeCheck_Checked(object sender, RoutedEventArgs e)
@@ -2937,6 +2961,7 @@ namespace _3DLaserGlueInspection.subForm
             hWindowModel.RemoveRect("detRect");
             hWindowModel.RemoveRect("baseLineRegion1");
             hWindowModel.RemoveRect("baseLineRegion2");
+            hWindowModel.RemoveRect(GlueRoiId);
             switch (showImageComboBox.SelectedIndex)
             {
                 case 0:
@@ -3456,6 +3481,10 @@ namespace _3DLaserGlueInspection.subForm
         /// <param name="sender">点云提取按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>UI 线程准备映射后启动既有后台任务；任务只读映射，提取期间沿用既有操作约束。</remarks>
+        /// <summary>按当前参数批量提取三维点云并检测涂胶，使用各帧原图蓝框筛选涂胶及气泡点，保留完整基准轮廓。</summary>
+        /// <param name="sender">触发点云提取的按钮。</param>
+        /// <param name="e">按钮单击事件，不修改事件状态。</param>
+        /// <remarks>沿用原有后台任务和界面调度流程；临时轮廓归原处理流程释放，ROI 索引不持有图像资源。</remarks>
         private void get3DDataButton_Click(object sender, RoutedEventArgs e)
         {
             if (!TryGetCurrentCameraHandEyeType(out CameraHandEyeType handEyeType)
@@ -3877,8 +3906,10 @@ namespace _3DLaserGlueInspection.subForm
 
                                                 //测试
                                                 Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2,
+                                                    imageSet.isUseGlueRoi ? hXLDCont10mm : null,
                                                     baseLine: Vision.PrepareImageBaseLine(hImage_tmp, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy));
+                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                                    glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage_tmp.Cols, hImage_tmp.Rows));
                                                 //计算涂胶体积
                                                 V = resultData.glueArea * PoseD;
                                             }
@@ -4170,6 +4201,10 @@ namespace _3DLaserGlueInspection.subForm
             isSavePointCloud = (bool)saveCloudPointCheck.IsChecked;
         }
 
+        /// <summary>执行当前图片的三维涂胶单帧检测，保持完整基准线输入并按原图蓝框筛选涂胶及气泡轮廓。</summary>
+        /// <param name="sender">触发当前图片检测的按钮。</param>
+        /// <param name="e">单击事件，不修改事件状态。</param>
+        /// <remarks>在 UI 线程读取当前帧参数并显示结果；不修改原图，ROI 错误作为本帧 NG 原因显示。</remarks>
         private void runButton_Click2(object sender, RoutedEventArgs e)
         {
             
@@ -4433,7 +4468,8 @@ namespace _3DLaserGlueInspection.subForm
                                     // 气泡检测使用修正后的 hXLDCont10mm 原始点，胶水检测仍使用离散滤波后的点。
                                     Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
                                         baseLine: Vision.PrepareImageBaseLine(hImage, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                            imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy));
+                                            imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                        glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage.Cols, hImage.Rows));
                                
                                    
                                 }
@@ -4662,6 +4698,17 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>从原图提取完整轮廓及固定蓝框点索引，迭代矫正候选参数并复检，失败返回中文原因。</summary>
+        /// <param name="frameImage">当前帧原图，调用期间须有效，不由本方法释放。</param>
+        /// <param name="candidate">可修改的候选参数；成功后保存本帧矫正矩阵。</param>
+        /// <param name="cameraKey">当前相机键，用于查找标定及位姿配置。</param>
+        /// <param name="imageKey">当前图片采集时间戳键。</param>
+        /// <param name="previousKey">可为空的上一张图片键，用于运动夹角计算。</param>
+        /// <param name="handEyeType">相机手眼类型，决定机器人坐标转换方式。</param>
+        /// <param name="actualWidth">目标实测胶宽，单位为毫米，须为有效正数。</param>
+        /// <param name="actualHeight">目标实测胶高，单位为毫米，须为有效正数。</param>
+        /// <returns>持有复检轮廓和区域的结果，调用方负责释放；失败时 Error 非空。</returns>
+        /// <remarks>调用期间窗口参数须锁定；本方法释放原始临时轮廓，返回结果由调用方持有。</remarks>
         private CorrectionFrameResult CorrectCalibrationFrame(Mat frameImage, ImageSet candidate,
             string cameraKey, long imageKey, long? previousKey, CameraHandEyeType handEyeType,
             double actualWidth, double actualHeight)
@@ -4672,8 +4719,8 @@ namespace _3DLaserGlueInspection.subForm
             {
                 candidate.GetSizeCorrectionMatrix().Validate();
                 originalContour = GetCorrectionContour(frameImage, candidate, cameraKey, imageKey,
-                    previousKey, handEyeType, out double motionAngle, out BaseLineResult baseLine);
-                verified = CalibrateCorrectionContour(originalContour, candidate, actualWidth, actualHeight, baseLine);
+                    previousKey, handEyeType, out double motionAngle, out BaseLineResult baseLine, out ImageGlueRoiSelection glueRoi);
+                verified = CalibrateCorrectionContourWithRoi(originalContour, candidate, actualWidth, actualHeight, baseLine, glueRoi);
                 verified.MotionAngle = motionAngle;
                 return verified;
             }
@@ -4691,8 +4738,31 @@ namespace _3DLaserGlueInspection.subForm
         private const double CorrectionSizeTolerance = 0.005; // mm，与界面两位小数的显示精度一致。
         private const double CorrectionRelaxedSizeTolerance = 0.05; // 严格迭代不能继续改善时的最大可接受误差。
 
+        /// <summary>按现有轮廓调用入口执行尺寸矫正；启用原图蓝框的业务流程应使用携带点索引的入口。</summary>
+        /// <param name="originalContour">未乘尺寸矫正矩阵的完整轮廓，由调用方持有。</param>
+        /// <param name="candidate">成功时接收矫正矩阵的候选图片参数。</param>
+        /// <param name="actualWidth">目标胶宽，单位为毫米，须为正数。</param>
+        /// <param name="actualHeight">目标胶高，单位为毫米，须为正数。</param>
+        /// <param name="baseLine">可为空的尺寸矫正前物理基准线。</param>
+        /// <returns>复检结果，调用方负责释放；失败异常沿用带索引入口的行为。</returns>
         private CorrectionFrameResult CalibrateCorrectionContour(Mat originalContour, ImageSet candidate,
             double actualWidth, double actualHeight, BaseLineResult baseLine = null)
+        {
+            return CalibrateCorrectionContourWithRoi(originalContour, candidate, actualWidth, actualHeight, baseLine, null);
+        }
+
+        /// <summary>以同一完整轮廓、基准线和蓝框点索引迭代尺寸矩阵，回退无效试探，成功后提交候选参数。</summary>
+        /// <param name="originalContour">未乘尺寸矫正矩阵的完整轮廓，不修改或释放。</param>
+        /// <param name="candidate">接收成功矫正矩阵的候选图片配置；失败时不提交。</param>
+        /// <param name="actualWidth">目标实测胶宽，单位为毫米，须为正数。</param>
+        /// <param name="actualHeight">目标实测胶高，单位为毫米，须为正数。</param>
+        /// <param name="baseLine">尺寸矫正前的物理基准线，旧轮廓坐标模式可为空。</param>
+        /// <param name="glueRoi">当前原图蓝框的固定点索引，关闭独立检测时可为空。</param>
+        /// <returns>达到允许误差的复检结果，调用方负责释放其 Mat 资源。</returns>
+        /// <exception cref="InvalidOperationException">初始检测无效，或迭代后仍不能满足尺寸误差要求。</exception>
+        /// <remarks>调用期间参数和原始轮廓不得并发修改；所有试算临时 Mat 在拒绝或异常时释放。</remarks>
+        private CorrectionFrameResult CalibrateCorrectionContourWithRoi(Mat originalContour, ImageSet candidate,
+            double actualWidth, double actualHeight, BaseLineResult baseLine, ImageGlueRoiSelection glueRoi)
         {
             // 始终从本次校准前的框生成外接矩形，避免多次近似不断扩大选点范围。
             ImageSet reference = candidate.Clone();
@@ -4704,7 +4774,7 @@ namespace _3DLaserGlueInspection.subForm
                 // 初始检测失败不能靠调整比例补救，明确区分它和矩阵调整后的失败。
                 try
                 {
-                    current = DetectCorrectionContour(originalContour, currentParameters, baseLine);
+                    current = DetectCorrectionContourWithRoi(originalContour, currentParameters, baseLine, glueRoi);
                 }
                 catch (Exception ex)
                 {
@@ -4740,7 +4810,7 @@ namespace _3DLaserGlueInspection.subForm
                             ImageSet trialParameters = currentParameters.Clone();
                             ApplyCorrectionMatrix(trialParameters,
                                 currentParameters.GetSizeCorrectionMatrix().Then(increment), reference);
-                            trial = DetectCorrectionContour(originalContour, trialParameters, baseLine);
+                            trial = DetectCorrectionContourWithRoi(originalContour, trialParameters, baseLine, glueRoi);
                             double trialError = GetCorrectionSizeError(trial.Measurement, actualWidth, actualHeight);
                             if (trialError + 1e-8 < error)
                             {
@@ -4801,11 +4871,24 @@ namespace _3DLaserGlueInspection.subForm
             return Math.Max(Math.Abs(measurement.glueWidth - actualWidth), Math.Abs(measurement.glueHeight - actualHeight));
         }
 
-        /// <summary>提取未乘尺寸矫正系数的轮廓，复用现有激光坐标及角度优化算法。</summary>
+        /// <summary>从当前原图提取完整物理轮廓、未矫正基准线及独立涂胶点索引，保留逐行对应关系供矫正试算复用。</summary>
+        /// <param name="frameImage">当前有效原图，调用期间不得释放或修改。</param>
+        /// <param name="frameSet">当前图片检测配置，须启用轮廓检测。</param>
+        /// <param name="cameraKey">当前相机键，用于读取相机及激光平面标定。</param>
+        /// <param name="imageKey">当前图片采集键，用于获取机器人位姿。</param>
+        /// <param name="previousKey">上一图片采集键，允许为空；无上一图片时查找较早的位姿。</param>
+        /// <param name="handEyeType">相机手眼类型，决定运动夹角计算方式。</param>
+        /// <param name="motionAngle">输出运动与相机夹角，单位为度；关闭角度优化时为 NaN。</param>
+        /// <param name="baseLine">输出尺寸矫正前的物理基准线，未启用或旧轮廓坐标模式时可为空。</param>
+        /// <param name="glueRoi">输出同一原图的蓝框点索引，关闭独立涂胶检测时为空。</param>
+        /// <returns>未乘尺寸矫正矩阵的完整轮廓，调用方负责释放。</returns>
+        /// <exception cref="InvalidOperationException">原图裁剪、标定、位姿或轮廓参数无效，或没有有效轮廓。</exception>
+        /// <remarks>释放提取和标定的临时 Mat，不释放输入原图；调用期间相关参数不得并发修改。</remarks>
         private Mat GetCorrectionContour(Mat frameImage, ImageSet frameSet, string cameraKey,
-            long imageKey, long? previousKey, CameraHandEyeType handEyeType, out double motionAngle, out BaseLineResult baseLine)
+            long imageKey, long? previousKey, CameraHandEyeType handEyeType, out double motionAngle, out BaseLineResult baseLine, out ImageGlueRoiSelection glueRoi)
         {
             baseLine = null;
+            glueRoi = null;
             if (!frameSet.轮廓检测)
                 throw new InvalidOperationException("未启用轮廓检测。");
             if (cutSet.scaleSize <= 0 || cutSet.ShowWidth <= 0 || cutSet.ShowHeight <= 0)
@@ -4861,6 +4944,7 @@ namespace _3DLaserGlueInspection.subForm
                     contour.At<double>(index, 0) *= angleScale;
                 baseLine = Vision.PrepareImageBaseLine(frameImage, camera, cameraCalibration, lightPose,
                     frameSet, cutSet, angleScale, false, pixels);
+                glueRoi = ImageGlueRoiSelection.Create(pixels, camera, frameSet, frameImage.Cols, frameImage.Rows);
                 return contour;
             }
             catch
@@ -4964,8 +5048,25 @@ namespace _3DLaserGlueInspection.subForm
             return value;
         }
 
-        /// <summary>执行一次检测；校准只要求有效尺寸，不要求当前公差、气泡判定为 OK。</summary>
+        /// <summary>沿用原有无原图点索引的轮廓复检入口，供已有轮廓调用使用。</summary>
+        /// <param name="originalContour">未乘尺寸矫正矩阵的完整轮廓，不修改或释放。</param>
+        /// <param name="frameSet">本次检测图片参数。</param>
+        /// <param name="baseLine">可为空的尺寸矫正前物理基准线。</param>
+        /// <returns>本次复检结果，调用方负责释放；启用蓝框但无索引时明确检测失败。</returns>
         private CorrectionFrameResult DetectCorrectionContour(Mat originalContour, ImageSet frameSet, BaseLineResult baseLine = null)
+        {
+            return DetectCorrectionContourWithRoi(originalContour, frameSet, baseLine, null);
+        }
+
+        /// <summary>对完整轮廓应用候选尺寸矩阵并执行一次 ROI 检测；校准要求有效尺寸，允许公差或气泡结果为 NG。</summary>
+        /// <param name="originalContour">未乘尺寸矫正矩阵的完整轮廓，不修改或释放。</param>
+        /// <param name="frameSet">本次试算图片配置，不修改其矩阵或 ROI。</param>
+        /// <param name="baseLine">未矫正的物理基准线，旧轮廓坐标模式可为空。</param>
+        /// <param name="glueRoi">与原始轮廓逐行对应的蓝框点索引，关闭独立检测时可为空。</param>
+        /// <returns>包含完整显示轮廓及本次测量的结果，调用方负责释放。</returns>
+        /// <exception cref="InvalidOperationException">完整轮廓、基准线或蓝框无效，或没有检出有效尺寸。</exception>
+        /// <remarks>在参数锁定期间调用；临时结果在异常时释放，输入点集不受影响。</remarks>
+        private CorrectionFrameResult DetectCorrectionContourWithRoi(Mat originalContour, ImageSet frameSet, BaseLineResult baseLine, ImageGlueRoiSelection glueRoi)
         {
             var result = new CorrectionFrameResult();
             try
@@ -4993,7 +5094,7 @@ namespace _3DLaserGlueInspection.subForm
                 Vision.singleFrameDetAndResult(result.DetectionContour, frameSet, cutSet, ref existGlue,
                     ref result.Measurement, ref result.Inspection, ref result.MaxRegion, ref result.Rectangle,
                     result.CorrectedContour, detectionTrace.Add,
-                    Vision.TransformBaseLine(baseLine, frameSet.GetSizeCorrectionMatrix()));
+                    Vision.TransformBaseLine(baseLine, frameSet.GetSizeCorrectionMatrix()), glueRoi);
                 if (!existGlue || !IsPositiveCorrectionValue(result.Measurement.glueWidth)
                     || !IsPositiveCorrectionValue(result.Measurement.glueHeight)
                     || !IsPositiveCorrectionValue(result.Measurement.glueArea))
@@ -5700,6 +5801,11 @@ namespace _3DLaserGlueInspection.subForm
             {
                 System.Windows.Forms.MessageBox.Show(ex.Message);
             }
+        }
+
+        private void imageCleanupHourComboBox_SelectionChanged()
+        {
+
         }
     }
 }

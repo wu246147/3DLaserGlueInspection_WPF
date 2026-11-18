@@ -908,6 +908,22 @@ namespace _3DLaserGlueInspection
                 : side == 2 ? Resources.LanguageDict.RightGlueWidth : Resources.LanguageDict.GlueWidth;
         }
 
+        /// <summary>绘制完整物理轮廓、胶区域、尺寸、基准线和气泡结果，并在独立涂胶 ROI 无效时显示具体原因。</summary>
+        /// <param name="showWidth">轮廓显示宽度，单位为毫米。</param>
+        /// <param name="showHeight">轮廓显示高度，单位为毫米。</param>
+        /// <param name="cutSet">检测段配置，提供坐标缩放倍数。</param>
+        /// <param name="set">当前图片检测配置，决定各检测项显示。</param>
+        /// <param name="hXLDCont10mm">用于显示的完整物理轮廓，本方法不修改或释放。</param>
+        /// <param name="hRegion">本帧胶区域点，允许为空区域，不由本方法释放。</param>
+        /// <param name="hRegionSmallestRectangle2">胶区域外接矩形点，允许为空区域，不由本方法释放。</param>
+        /// <param name="data">本帧尺寸、基准线、气泡和 ROI 错误信息。</param>
+        /// <param name="bResult">本帧各检测项及整体判定，用于选择显示颜色。</param>
+        /// <param name="imageControl">接收绘制结果的图像控件，不允许为空。</param>
+        /// <param name="showing">显示重入标志，绘制结束后由原有 finally 恢复。</param>
+        /// <param name="olockShow">显示同步锁；调用方须为同一控件使用相同锁对象。</param>
+        /// <param name="offsetX">轮廓到显示画布的水平偏移，单位为轮廓坐标，默认为零。</param>
+        /// <param name="offsetY">轮廓到显示画布的垂直偏移，单位为轮廓坐标，默认为零。</param>
+        /// <remarks>在控件所属 UI 线程调用；临时画布 Mat 在方法内释放，输入点集必须在绘制期间有效。</remarks>
         public static void ShowImageData(int showWidth, int showHeight, CutSet cutSet,ImageSet set, Mat hXLDCont10mm, Mat hRegion, Mat hRegionSmallestRectangle2, Data data, BResult bResult,
              ref ImageControl2 imageControl, ref bool showing, ref object olockShow, double offsetX = 0, double offsetY = 0)
         {
@@ -1065,6 +1081,8 @@ namespace _3DLaserGlueInspection
                         imageControl.AddTextBlock(textWindow1, (bResult.glueWidth ? Colors.Green : Colors.Red), 10, 10);
                         imageControl.AddTextBlock(textWindow2, (bResult.glueHeight ? Colors.Green : Colors.Red), 10, 10 + 24);
                         imageControl.AddTextBlock(textWindow3, (bResult.glueArea ? Colors.Green : Colors.Red), 10, 10 + 48);
+                        if (!string.IsNullOrEmpty(data.glueRoiError))
+                            imageControl.AddTextBlock(data.glueRoiError, Colors.Red, 10, 10 + 96);
 
                         // 气泡检测启用时，在结果区显示检测结果、最大点间隔和阈值。
                         if (set.isUseBubbleDet)

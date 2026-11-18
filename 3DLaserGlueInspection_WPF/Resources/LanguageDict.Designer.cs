@@ -4373,5 +4373,13 @@ namespace _3DLaserGlueInspection.Resources {
                 return ResourceManager.GetString("WritingFormatNotSupported", resourceCulture);
             }
         }
+        /// <summary>独立涂胶检测启用开关的本地化文本。</summary>
+        public static string EnableGlueRoi { get { return ResourceManager.GetString("EnableGlueRoi", resourceCulture); } }
+        /// <summary>原图蓝色涂胶框显示开关的本地化文本。</summary>
+        public static string ShowGlueRoi { get { return ResourceManager.GetString("ShowGlueRoi", resourceCulture); } }
+        /// <summary>重新示教原图蓝色涂胶框的本地化菜单文本。</summary>
+        public static string ResetGlueRoi { get { return ResourceManager.GetString("ResetGlueRoi", resourceCulture); } }
+        /// <summary>独立涂胶框使用约束及原图编辑操作的本地化说明。</summary>
+        public static string GlueRoiDescription { get { return ResourceManager.GetString("GlueRoiDescription", resourceCulture); } }
     }
 }
