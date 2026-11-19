@@ -66,10 +66,11 @@ namespace _3DLaserGlueInspection.subForm
         }
 
         /// <summary>
-        /// 为当前车型的全部检测段和相机重建本批映射；未定义起点时直接使用零偏移。
-        /// 已定义时按实际采集顺序找到首个满足 A/B 有向范围的位置，坐标无效的图片不参与匹配。
+        /// 为当前车型全部相机、检测段重建临时映射；未定义起点时按相同 ID 对应。
+        /// 新基准与在线共用空间轨迹及起点邻域自动选择；近似候选不再阻塞，并显示实际采用的选帧方式及距离。
+        /// 旧 A/B 基准保留兼容并明确显示模式。
         /// </summary>
-        /// <remarks>仅在 UI 线程且没有后台检测时调用；不修改 ImageSet、原始图片序列或参数保存状态。</remarks>
+        /// <remarks>仅在 UI 线程且没有后台检测时调用；无效位姿保留其图片位置，不拼接非连续轨迹，也不修改参数保存状态。</remarks>
         private void RebuildImageParameterAlignment()
         {
             imageParameterOffsets.Clear();
@@ -90,7 +91,8 @@ namespace _3DLaserGlueInspection.subForm
                         continue;
                     }
                     imageParameterOffsets[key] = null;
-                    imageAlignmentMessages[key] = "尚未找到对应起点";
+                    imageAlignmentMessages[key] = reference.UsesSequenceMatching
+                        ? "连续轨迹未匹配或候选不明确" : "旧双点起点尚未匹配；重新设置可启用多点";
                     if (!reference.IsValid || reference.ParameterId >= currentCut.ImageNum)
                     {
                         imageAlignmentMessages[key] = "起点基准无效，请重新设置";
@@ -108,22 +110,42 @@ namespace _3DLaserGlueInspection.subForm
                         imageAlignmentMessages[key] = "已定义起点，等待加载图片";
                         continue;
                     }
+                    var matcher = reference.UsesSequenceMatching ? new ImageStartSequenceMatcher(reference) : null;
+                    int? startImageId = null;
                     string error = null;
                     for (int imageId = 0; imageId < keys.Count; imageId++)
                     {
-                        if (!TryGetImageCenterPose(cutIndex, cameraIndex, imageId, out var center, out string poseError))
+                        bool poseValid = TryGetImageCenterPose(cutIndex, cameraIndex, imageId, out var center, out string poseError);
+                        if (!poseValid) error = poseError;
+                        if (matcher != null)
                         {
-                            error = poseError;
-                            continue;
+                            var position = poseValid ? new ImageStartPoint(center.x, center.y, center.z)
+                                : new ImageStartPoint(double.NaN, double.NaN, double.NaN);
+                            if (matcher.AddPoint(imageId, position)) startImageId = matcher.MatchedImageId;
                         }
-                        if (!reference.IsStartCandidate(center.x, center.y, center.z)) continue;
-                        int offset = imageId - reference.ParameterId;
-                        imageParameterOffsets[key] = offset;
-                        imageAlignmentMessages[key] = $"已对齐：参数 {reference.ParameterId} ↔ 图片 {imageId}，偏移 {offset:+0;-0;0}";
-                        break;
+                        else if (poseValid && reference.IsStartCandidate(center.x, center.y, center.z))
+                        {
+                            startImageId = imageId;
+                        }
+                        if (startImageId.HasValue) break;
                     }
-                    if (!imageParameterOffsets[key].HasValue && error != null)
-                        imageAlignmentMessages[key] += "；" + error;
+                    if (!startImageId.HasValue && matcher != null && matcher.Complete())
+                        startImageId = matcher.MatchedImageId;
+                    if (startImageId.HasValue)
+                    {
+                        int offset = startImageId.Value - reference.ParameterId;
+                        imageParameterOffsets[key] = offset;
+                        string mode = matcher == null ? "旧双点，重新设置可启用多点"
+                            : reference.Samples.Length + "点，" + matcher.ConfirmationMethod + "，"
+                                + (matcher.UsedAutomaticSelection ? "坐标距离 " : "定位误差 ") + (matcher.BestError * 1000).ToString("F3") + " mm";
+                        string selected = matcher != null && matcher.UsedAutomaticSelection ? "已自动对齐" : "已对齐";
+                        imageAlignmentMessages[key] = $"{selected}：参数 {reference.ParameterId} ↔ 图片 {startImageId.Value}，{mode}";
+                    }
+                    else
+                    {
+                        if (matcher != null) imageAlignmentMessages[key] = matcher.GetDiagnosticMessage();
+                        if (error != null) imageAlignmentMessages[key] += "；" + error;
+                    }
                 }
             }
         }
@@ -229,7 +251,7 @@ namespace _3DLaserGlueInspection.subForm
                 : message ?? "请选择检测段、相机及参数位置";
             imageAlignmentStatusText.ToolTip = imageAlignmentStatusText.Text;
             setImageStartButton.IsEnabled = !isAuto && !isCorrectingRange && set != null
-                && cutIndex >= 0 && cameraIndex >= 0 && keys != null && keys.Count >= 2;
+                && cutIndex >= 0 && cameraIndex >= 0 && keys != null && keys.Count >= 3;
         }
 
         /// <summary>按图像时间戳二分查找并插值机器人位姿，避免起点搜索反复线性遍历全部姿态。</summary>
@@ -331,7 +353,7 @@ namespace _3DLaserGlueInspection.subForm
             }
             int cutIndex = cutSetListBox.SelectedIndex, cameraIndex = selectCamListBox.SelectedIndex;
             var keys = GetActualImageKeys(cutIndex, cameraIndex);
-            if (cutIndex < 0 || cutIndex >= set.CutSets.Count || cameraIndex < 0 || keys == null || keys.Count < 2) return;
+            if (cutIndex < 0 || cutIndex >= set.CutSets.Count || cameraIndex < 0 || keys == null || keys.Count < 3) return;
             var currentCut = set.CutSets[cutIndex];
             if (currentCut.ImageNum <= 0 || cameraIndex >= currentCut.imageSet.Count) return;
             int parameterCount = Math.Min(currentCut.ImageNum, currentCut.imageSet[cameraIndex].Count);
@@ -339,16 +361,19 @@ namespace _3DLaserGlueInspection.subForm
             int parameterId = Math.Max(0, Math.Min(selectPictureListBox.SelectedIndex, parameterCount - 1));
             int imageId = GetAlignedImageId(cutIndex, cameraIndex, parameterId);
             string cameraKey = "Cam" + (cameraIndex + 1);
+            var savedReference = currentCut.ImageStartReferences != null && cameraIndex < currentCut.ImageStartReferences.Length
+                ? currentCut.ImageStartReferences[cameraIndex] : null;
+            int pointCount = savedReference?.Samples?.Length == 3 ? 3 : 5;
             SaveOriginalImageRegions(true);
             var dialog = new WindowImageStart($"车型：{set.Name}　检测段：{currentCut.Name}　相机：{cameraKey}",
-                parameterCount, keys.Count, parameterId, Math.Max(1, imageId),
+                parameterCount, keys.Count, parameterId, Math.Max(0, imageId),
                 id => Images[cutIndex][cameraKey][keys[id]],
                 id =>
                 {
                     if (!TryGetImageCenterPose(cutIndex, cameraIndex, id, out var pose, out string error))
                         throw new InvalidOperationException(error);
                     return pose;
-                }) { Owner = this };
+                }, pointCount) { Owner = this };
             if (dialog.ShowDialog() != true) return;
             if (currentCut.ImageStartReferences == null || currentCut.ImageStartReferences.Length < 4)
                 Array.Resize(ref currentCut.ImageStartReferences, 4);
@@ -367,7 +392,7 @@ namespace _3DLaserGlueInspection.subForm
             // 本批以用户明确选择的配对为准，不让重复位置抢走手动指定的图片。
             string key = GetAlignmentKey(cutIndex, cameraIndex);
             imageParameterOffsets[key] = dialog.ActualImageId - dialog.Reference.ParameterId;
-            imageAlignmentMessages[key] = $"已对齐：参数 {dialog.Reference.ParameterId} ↔ 图片 {dialog.ActualImageId}";
+            imageAlignmentMessages[key] = $"已对齐：参数 {dialog.Reference.ParameterId} ↔ 图片 {dialog.ActualImageId}，{dialog.Reference.Samples.Length}点基准";
             RefreshParameterImageList();
             selectPictureListBox.SelectedIndex = dialog.Reference.ParameterId;
             SelectedCamAndImage();

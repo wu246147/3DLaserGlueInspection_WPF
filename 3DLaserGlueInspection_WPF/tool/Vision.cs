@@ -913,11 +913,39 @@ namespace _3DLaserGlueInspection
             }
         }
 
-        /// <summary>先在矫正前坐标拟合，再变换整条基准线，避免比例改变 RANSAC 的内点集合。</summary>
+        /// <summary>先在尺寸矫正前坐标拟合，再变换方向和线上一点，避免尺寸矩阵改变 RANSAC 的距离判断。</summary>
+        /// <param name="correctedPoints">已完成尺寸矫正的两列双精度点集；调用期间须有效，不修改或释放。</param>
+        /// <param name="imageSet">当前图片配置，提供可逆的尺寸矫正矩阵，不允许为空。</param>
+        /// <param name="distanceThreshold">矫正前坐标中的拟合距离阈值，单位与点坐标一致，须为正的有限值。</param>
+        /// <param name="lineX">输出矫正后单位方向向量的 X 分量；失败时为零。</param>
+        /// <param name="lineY">输出矫正后单位方向向量的 Y 分量；失败时为零。</param>
+        /// <param name="anchorX">输出矫正后线上一点的 X 坐标；失败时为零。</param>
+        /// <param name="anchorY">输出矫正后线上一点的 Y 坐标；失败时为零。</param>
+        /// <returns>成功为零；原生拟合失败时返回其状态码，变换后直线无效时返回 -1。</returns>
+        /// <remarks>临时 Mat 在方法内释放；输入点集及配置不得在调用期间被其他线程修改，矩阵异常由调用方处理。</remarks>
         public static int FitBaseLineBeforeSizeCorrection(Mat correctedPoints, ImageSet imageSet, double distanceThreshold,
             out double lineX, out double lineY, out double anchorX, out double anchorY)
         {
             lineX = lineY = anchorX = anchorY = 0;
+            int status = FitBaseLineBeforeSizeCorrection(correctedPoints, imageSet, distanceThreshold, out BaseLineResult line);
+            if (status == 0)
+            {
+                lineX = line.Vx; lineY = line.Vy; anchorX = line.X; anchorY = line.Y;
+            }
+            return status;
+        }
+
+        /// <summary>在矫正前坐标拟合并记录内外点，再将直线和点集同步变换，供检测及设置界面共用。</summary>
+        /// <param name="correctedPoints">已矫正的两列双精度点集，不修改或释放；原生算法负责检查点数。</param>
+        /// <param name="imageSet">当前图片配置，提供可逆的尺寸矩阵，调用期间不得修改。</param>
+        /// <param name="distanceThreshold">尺寸矫正前的正有限距离阈值，单位与点坐标一致。</param>
+        /// <param name="line">输出仅属于本帧的直线及分类点快照；失败时为无效结果，不持有 Mat。</param>
+        /// <returns>成功为零；失败返回原生状态码，变换后直线无效返回 -1。</returns>
+        /// <remarks>不共享临时非托管资源；矩阵求逆、变换及原生调用异常向调用方传播。</remarks>
+        private static int FitBaseLineBeforeSizeCorrection(Mat correctedPoints, ImageSet imageSet, double distanceThreshold,
+            out BaseLineResult line)
+        {
+            line = null;
             SizeCorrectionMatrix matrix = imageSet.GetSizeCorrectionMatrix();
             using (Mat originalPoints = correctedPoints.Clone())
             {
@@ -925,20 +953,46 @@ namespace _3DLaserGlueInspection
                 int status = ransacFitLineFast(originalPoints.CvPtr, out double originalLineX, out double originalLineY,
                     out double originalAnchorX, out double originalAnchorY, (float)distanceThreshold);
                 if (status != 0)
+                {
+                    line = BaseLineResult.Failure("基准线拟合失败（状态 " + status + "）。");
                     return status;
-                double vx = matrix.M00 * originalLineX + matrix.M01 * originalLineY;
-                double vy = matrix.M10 * originalLineX + matrix.M11 * originalLineY;
-                double length = Math.Sqrt(vx * vx + vy * vy);
-                matrix.Transform(originalAnchorX, originalAnchorY, out double x, out double y);
-                if (!SizeCorrectionMatrix.IsFinite(length) || length < 1e-12
-                    || !SizeCorrectionMatrix.IsFinite(x) || !SizeCorrectionMatrix.IsFinite(y))
-                    return -1;
-                lineX = vx / length;
-                lineY = vy / length;
-                anchorX = x;
-                anchorY = y;
-                return 0;
+                }
+                line = CreateBaseLineFitResult(originalPoints, originalLineX, originalLineY,
+                    originalAnchorX, originalAnchorY, (float)distanceThreshold);
+                line = TransformBaseLine(line, matrix);
+                return line.IsValid ? 0 : -1;
             }
+        }
+
+        /// <summary>按最终拟合直线及原生拟合使用的距离阈值分类候选点，保留不依赖 Mat 生命周期的显示快照。</summary>
+        /// <param name="points">参与本次拟合的两列双精度点集，须与直线处于同一未矫正坐标系，不修改或释放。</param>
+        /// <param name="vx">拟合方向向量的 X 分量；与 vy 共同确定直线方向。</param>
+        /// <param name="vy">拟合方向向量的 Y 分量；方向无效时返回失败结果。</param>
+        /// <param name="x">拟合直线上一点的 X 坐标，须为有限值。</param>
+        /// <param name="y">拟合直线上一点的 Y 坐标，须为有限值。</param>
+        /// <param name="distanceThreshold">原生拟合实际接收的正有限距离阈值，单位与 points 一致。</param>
+        /// <returns>包含直线及两类候选点的本帧快照；直线无效时返回失败结果，非有限点不参与显示。</returns>
+        /// <remarks>原生接口不返回 RANSAC 中间内点索引，因此按最终直线的垂距分类；发布后内部点数组只读使用。</remarks>
+        private static BaseLineResult CreateBaseLineFitResult(Mat points, double vx, double vy, double x, double y,
+            double distanceThreshold)
+        {
+            BaseLineResult line = BaseLineResult.Create(vx, vy, x, y);
+            if (!line.IsValid) return line;
+            var inliers = new List<OpenCvSharp.Point2d>();
+            var rejected = new List<OpenCvSharp.Point2d>();
+            for (int index = 0; index < points.Rows; index++)
+            {
+                double px = points.At<double>(index, 0), py = points.At<double>(index, 1);
+                if (!SizeCorrectionMatrix.IsFinite(px) || !SizeCorrectionMatrix.IsFinite(py)) continue;
+                // 单位方向向量的叉积绝对值即垂距；必须在尺寸矫正前判断，避免拉伸或剪切改变点的归属。
+                double distance = Math.Abs((px - line.X) * line.Vy - (py - line.Y) * line.Vx);
+                var point = new OpenCvSharp.Point2d(px, py);
+                if (distance <= distanceThreshold) inliers.Add(point);
+                else rejected.Add(point);
+            }
+            line.InlierPoints = inliers.ToArray();
+            line.RejectedPoints = rejected.ToArray();
+            return line;
         }
 
         /// <summary>复制框几何和显示属性，避免跨图片共享可变对象。</summary>
@@ -1038,7 +1092,18 @@ namespace _3DLaserGlueInspection
             return result;
         }
 
-        /// <summary>基准点先标定到物理平面；拟合容差与旧流程一致，最终线再同步尺寸矫正。</summary>
+        /// <summary>从原图基准框提取激光点，经标定、显示缩放及角度补偿后拟合，并将直线与分类点同步尺寸矫正。</summary>
+        /// <param name="image">本帧完整原图，须非空；不修改或释放。</param>
+        /// <param name="camera">相机配置，提供像素偏移，不允许为空。</param>
+        /// <param name="calibration">像素到物理平面的标定参数，不允许为空。</param>
+        /// <param name="lightPose">光平面位姿，用于物理坐标转换和轮廓缩放。</param>
+        /// <param name="frame">本帧配置，提供基准框、坐标模式和尺寸矩阵，调用期间不得修改。</param>
+        /// <param name="cut">本段配置；scaleSize 为每毫米的轮廓坐标单位，须大于零。</param>
+        /// <param name="angleScale">X 方向角度补偿比例，默认为 1，须为大于 1e-6 的有限值。</param>
+        /// <param name="applySizeCorrection">是否将拟合直线及分类点转换到尺寸矫正后的坐标，默认为 true。</param>
+        /// <param name="extractedPixels">可复用的激光像素点，须包含相机偏移；为空时重新提取，不由本方法释放。</param>
+        /// <returns>未启用原图基准框时为空；成功返回本帧直线及分类点快照，提取或拟合异常转换为带原因的失败结果。</returns>
+        /// <remarks>只释放内部创建的 Mat；返回值不依赖输入图像的生命周期，不修改车型参数。</remarks>
         public static BaseLineResult PrepareImageBaseLine(Mat image, CamParam camera, CameraParameters calibration,
             PoseParameters lightPose, ImageSet frame, CutSet cut, double angleScale = 1, bool applySizeCorrection = true, Mat extractedPixels = null)
         {
@@ -1059,7 +1124,7 @@ namespace _3DLaserGlueInspection
                             int status = ransacFitLineFast(scaled.CvPtr, out double vx, out double vy,
                                 out double x, out double y, 0.5f * cut.scaleSize);
                             if (status != 0) return BaseLineResult.Failure("原图基准点拟合失败（状态 " + status + "）。");
-                            BaseLineResult line = BaseLineResult.Create(vx, vy, x, y);
+                            BaseLineResult line = CreateBaseLineFitResult(scaled, vx, vy, x, y, 0.5f * cut.scaleSize);
                             return applySizeCorrection ? TransformBaseLine(line, frame.GetSizeCorrectionMatrix()) : line;
                         }
                     }
@@ -1068,14 +1133,42 @@ namespace _3DLaserGlueInspection
             catch (Exception ex) { return BaseLineResult.Failure(ex.Message); }
         }
 
+        /// <summary>将本帧基准线及分类点同步进行仿射尺寸矫正，不重新拟合或重新分类。</summary>
+        /// <param name="line">待变换的基准线及只读点快照；为空或无效时原样返回。</param>
+        /// <param name="matrix">有效尺寸矩阵，方向只应用线性部分，点坐标同时应用平移。</param>
+        /// <returns>独立的变换结果及点数组；不改变输入快照，变换后方向无效时返回失败结果。</returns>
+        /// <remarks>不持有非托管资源；调用期间输入数组不得被修改，矩阵校验异常向调用方传播。</remarks>
         public static BaseLineResult TransformBaseLine(BaseLineResult line, SizeCorrectionMatrix matrix)
         {
             if (line == null || !line.IsValid) return line;
             matrix.Validate();
             // 方向只应用线性部分，线上一点同时应用平移。
             matrix.Transform(line.X, line.Y, out double x, out double y);
-            return BaseLineResult.Create(matrix.M00 * line.Vx + matrix.M01 * line.Vy,
+            BaseLineResult transformed = BaseLineResult.Create(matrix.M00 * line.Vx + matrix.M01 * line.Vy,
                 matrix.M10 * line.Vx + matrix.M11 * line.Vy, x, y);
+            if (transformed.IsValid)
+            {
+                transformed.InlierPoints = TransformBaseLinePoints(line.InlierPoints, matrix);
+                transformed.RejectedPoints = TransformBaseLinePoints(line.RejectedPoints, matrix);
+            }
+            return transformed;
+        }
+
+        /// <summary>复制并变换一类基准候选点，保持索引及内外点归属不变。</summary>
+        /// <param name="points">与基准线同坐标的只读点数组，不允许为空；空数组表示该类无点。</param>
+        /// <param name="matrix">已由调用方校验的尺寸矩阵，应用线性变换和平移。</param>
+        /// <returns>变换后的独立数组；空输入返回共享的空数组，无需释放资源。</returns>
+        /// <remarks>不修改输入；点数组仅用于本帧显示，变换后由结果对象托管。</remarks>
+        private static OpenCvSharp.Point2d[] TransformBaseLinePoints(OpenCvSharp.Point2d[] points, SizeCorrectionMatrix matrix)
+        {
+            if (points.Length == 0) return Array.Empty<OpenCvSharp.Point2d>();
+            var transformed = new OpenCvSharp.Point2d[points.Length];
+            for (int index = 0; index < points.Length; index++)
+            {
+                matrix.Transform(points[index].X, points[index].Y, out double x, out double y);
+                transformed[index] = new OpenCvSharp.Point2d(x, y);
+            }
+            return transformed;
         }
 
         /// <summary>
@@ -1592,7 +1685,7 @@ namespace _3DLaserGlueInspection
         /// <param name="imageSet">当前图片检测参数，调用期间不得并发修改。</param>
         /// <param name="cutSet">检测段配置，提供坐标单位与毫米的换算倍数。</param>
         /// <param name="singleFrameExistGlue">输出是否检出正面积的有效胶区域。</param>
-        /// <param name="resultData">输出测量数据，替换调用方的旧结果。</param>
+        /// <param name="resultData">输出测量数据和本次基准拟合点快照，替换调用方的旧结果。</param>
         /// <param name="bResult">输出各检测项和整体判定。</param>
         /// <param name="outMaxRegion">输出胶区域，Mat 由调用方创建并释放。</param>
         /// <param name="outRegionRectangle2">输出胶外接矩形，Mat 由调用方创建并释放。</param>
@@ -1615,6 +1708,7 @@ namespace _3DLaserGlueInspection
             double item2 = 0;
             double item3 = 0;
             int glueWidthSide = GetGlueWidthSide(imageSet);
+            BaseLineResult fittedBaseLine = null;
             singleFrameExistGlue = false;
 
            
@@ -1640,6 +1734,7 @@ namespace _3DLaserGlueInspection
                         if (baselineStatus == 0)
                         {
                             item0 = baseLine.Vx; item1 = baseLine.Vy; item2 = baseLine.X; item3 = baseLine.Y;
+                            fittedBaseLine = baseLine;
                         }
                         else detectionTrace?.Invoke(baseLine?.Error ?? "本帧缺少由原图基准框计算的基准线。");
                     }
@@ -1660,7 +1755,12 @@ namespace _3DLaserGlueInspection
 
                         float disThre = 0.5f;
                         baselineStatus = FitBaseLineBeforeSizeCorrection(selectBaseLinePoints, imageSet,
-                            disThre * cutSet.scaleSize, out item0, out item1, out item2, out item3);
+                            disThre * cutSet.scaleSize, out fittedBaseLine);
+                        if (baselineStatus == 0)
+                        {
+                            item0 = fittedBaseLine.Vx; item1 = fittedBaseLine.Vy;
+                            item2 = fittedBaseLine.X; item3 = fittedBaseLine.Y;
+                        }
                     }
                     if (baselineStatus != 0)
                     {
@@ -1776,6 +1876,7 @@ namespace _3DLaserGlueInspection
             resultData.item1 = item1;
             resultData.item2 = item2;
             resultData.item3 = item3;
+            resultData.baseLineFit = fittedBaseLine;
             resultData.glueWidthSide = glueWidthSide;
 
 
@@ -2258,21 +2359,46 @@ namespace _3DLaserGlueInspection
         }
     }
 
-    /// <summary>仅属于本帧的基准线，不存入车型参数；坐标必须与检测轮廓一致。</summary>
+    /// <summary>保存本帧拟合基准线、失败原因及候选点分类，为检测和设置界面提供一致的物理坐标快照。</summary>
+    /// <remarks>
+    /// 有效结果的 Vx、Vy 为单位方向，X、Y 为线上一点；分类按最终直线和矫正前拟合阈值确定。
+    /// InlierPoints 与 RejectedPoints 只包含基准框实际取到的有限点，与直线同步变换，不能在尺寸矫正后重新分类。
+    /// 结果不存入车型参数、不持有 Mat；构造完成后按只读对象使用，内部点数组禁止修改，可供同帧检测结果副本共享。
+    /// </remarks>
     public sealed class BaseLineResult
     {
+        /// <summary>本帧直线是否有效；无效时不得使用方向及锚点参与检测或绘制。</summary>
         public bool IsValid { get; private set; }
+        /// <summary>提取、拟合或坐标变换失败的原因；有效结果通常为空。</summary>
         public string Error { get; private set; }
+        /// <summary>单位方向向量的 X 分量，与 Vy 配合表示无限直线。</summary>
         public double Vx { get; private set; }
+        /// <summary>单位方向向量的 Y 分量，与 Vx 使用同一轮廓坐标系。</summary>
         public double Vy { get; private set; }
+        /// <summary>直线上一点的 X 坐标，单位与当前检测轮廓一致。</summary>
         public double X { get; private set; }
+        /// <summary>直线上一点的 Y 坐标，单位与当前检测轮廓一致。</summary>
         public double Y { get; private set; }
+        /// <summary>最终直线距离阈值内的候选点，仅内部构造时赋值；发布后只读，空数组表示没有记录点。</summary>
+        internal OpenCvSharp.Point2d[] InlierPoints { get; set; } = Array.Empty<OpenCvSharp.Point2d>();
+        /// <summary>超过最终直线距离阈值的候选点，与内点采用同一坐标系；发布后只读。</summary>
+        internal OpenCvSharp.Point2d[] RejectedPoints { get; set; } = Array.Empty<OpenCvSharp.Point2d>();
 
+        /// <summary>创建本帧无效基准线，清空几何参数和分类点，避免沿用上一帧结果。</summary>
+        /// <param name="error">失败原因，供检测日志使用；允许为空。</param>
+        /// <returns>IsValid 为 false 的独立结果，无需释放资源。</returns>
         public static BaseLineResult Failure(string error)
         {
             return new BaseLineResult { Error = error };
         }
 
+        /// <summary>校验并归一化拟合方向，创建尚未附加分类点的有效基准线。</summary>
+        /// <param name="vx">方向向量的 X 分量，与 vy 共同确定方向，模长须为不小于 1e-12 的有限值。</param>
+        /// <param name="vy">方向向量的 Y 分量，不要求输入已归一化。</param>
+        /// <param name="x">直线上一点的有限 X 坐标，单位与检测轮廓一致。</param>
+        /// <param name="y">直线上一点的有限 Y 坐标，单位与检测轮廓一致。</param>
+        /// <returns>有效时返回单位方向及原锚点；方向或坐标无效时返回带原因的失败结果。</returns>
+        /// <remarks>不访问共享状态，不持有非托管资源；分类点由本帧拟合流程另外附加。</remarks>
         public static BaseLineResult Create(double vx, double vy, double x, double y)
         {
             double length = Math.Sqrt(vx * vx + vy * vy);
@@ -2406,7 +2532,10 @@ namespace _3DLaserGlueInspection
 
     [Serializable]
     /// <summary>一帧涂胶测量数据，包含毫米尺寸、轮廓坐标下的中心和基准线，以及气泡及独立 ROI 的诊断结果。</summary>
-    /// <remarks>由检测过程按帧创建，尺寸默认负值表示未检出；glueRoiError 非空时该帧必须判 NG。对象可变，不持有非托管资源。</remarks>
+    /// <remarks>
+    /// 由检测过程按帧创建，尺寸默认负值表示未检出；glueRoiError 非空时该帧必须判 NG。
+    /// baseLineFit 是仅用于本帧显示的只读快照，不参与序列化；对象可变，不持有非托管资源，不得并发修改。
+    /// </remarks>
     public class Data
     {
         public double row = -1, column = -1;
@@ -2426,6 +2555,11 @@ namespace _3DLaserGlueInspection
         public double item2;
         public double item3;
 
+        /// <summary>本帧基准线及分类点的只读显示快照；未启用或拟合失败时为空，不写入结果文件。</summary>
+        [NonSerialized]
+        [JsonIgnore]
+        internal BaseLineResult baseLineFit;
+
         // 气泡检测结果、实际最大点间隔和检测阈值。
         public bool bubbleResult = true;
         public double bubblePointDistance = 0;
@@ -2438,9 +2572,9 @@ namespace _3DLaserGlueInspection
         public double bubbleGapEndY = 0;
 
         // 深复制
-        /// <summary>按值复制本帧测量、基准线和诊断数据，供结果显示及复检归档使用。</summary>
-        /// <returns>与当前帧值相同的新结果；字符串不可变，无需额外资源释放。</returns>
-        /// <remarks>调用期间源结果不得被其他线程修改。</remarks>
+        /// <summary>按值复制本帧测量及诊断数据，并共享已构造完成的只读基准拟合点快照，供显示及复检使用。</summary>
+        /// <returns>与当前帧值相同的新结果；共享字符串和只读拟合快照，无需额外资源释放。</returns>
+        /// <remarks>调用期间源结果不得被其他线程修改；副本和源对象均不得修改拟合快照的内部点数组。</remarks>
         public Data Clone()
         {
             return new Data 
@@ -2457,6 +2591,7 @@ namespace _3DLaserGlueInspection
                 item1 = this.item1,
                 item2 = this.item2,
                 item3 = this.item3,
+                baseLineFit = this.baseLineFit,
                 bubbleResult = this.bubbleResult,
                 bubblePointDistance = this.bubblePointDistance,
                 bubblePointDistanceThreshold = this.bubblePointDistanceThreshold,

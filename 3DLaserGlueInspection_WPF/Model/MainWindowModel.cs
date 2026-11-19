@@ -1673,7 +1673,7 @@ namespace _3DLaserGlueInspection
 
         /// <summary>
         /// 初始化本次车型检测、设备参数和结果容器，并启动姿态采集、逐帧处理及结果显示任务。
-        /// 各相机、各段独立匹配 A/B 起点，检测及显示范围统一使用固定参数 ID。
+        /// 各相机、各段自动选择连续轨迹或起点邻域图片，记录自动选择方式，兼容旧 A/B 基准；检测及显示范围统一使用固定参数 ID。
         /// </summary>
         /// <param name="ID">输出当前通讯车型编号。</param>
         /// <param name="car">输出读取的车型与相机参数组配置。</param>
@@ -2314,6 +2314,8 @@ namespace _3DLaserGlueInspection
                             var segmentSettings = set_copy.CutSets[segmentIndex];
                             var startReference = segmentSettings.ImageStartReferences != null && cameraIndex < segmentSettings.ImageStartReferences.Length
                                 ? segmentSettings.ImageStartReferences[cameraIndex] : null;
+                            var startMatcher = startReference != null && startReference.UsesSequenceMatching && startReference.IsValid
+                                ? new ImageStartSequenceMatcher(startReference) : null;
                             long alignmentKey = GetRuntimeAlignmentKey(item.Key, segmentIndex);
                             if (startReference == null) runtimeImageParameterOffsets[alignmentKey] = 0;
                             // 计数仅属于当前相机、当前检测段，每次采集重新开始。
@@ -2350,6 +2352,16 @@ namespace _3DLaserGlueInspection
                                 {
                                     if (indexImageCut > indexImageCutProcessDict[item.Key])//进入下一段条件
                                     {
+                                        // 段末完成轨迹或有效起点区间的自动选择；成功后先重放本段，再推进段索引。
+                                        if (startMatcher != null && !runtimeImageParameterOffsets.ContainsKey(alignmentKey) && startMatcher.Complete())
+                                        {
+                                            runtimeImageParameterOffsets[alignmentKey] = startMatcher.MatchedImageId.Value - startReference.ParameterId;
+                                            if (startMatcher.UsedAutomaticSelection)
+                                                ShowMessage($"{item.Key} 第 {segmentIndex + 1} 段起点参数 {startReference.ParameterId} ↔ 图片 {startMatcher.MatchedImageId.Value}，{startMatcher.ConfirmationMethod}，距离 {startMatcher.BestError * 1000:F3} mm。");
+                                            indexImage = 0;
+                                            indexRobotPose = 1;
+                                            continue;
+                                        }
                                         indexImageCutProcessDict[item.Key]++;
                                         bRun = false;
                                     }
@@ -2510,9 +2522,22 @@ namespace _3DLaserGlueInspection
                                                 && startReference.HandEyeType == (int)handEyeType)
                                             {
                                                 var center = dictCamCenter3DPose[imageKey];
-                                                if (startReference.IsStartCandidate(center.x, center.y, center.z))
+                                                int? matchedStartId = null;
+                                                if (startMatcher != null)
                                                 {
-                                                    runtimeImageParameterOffsets[alignmentKey] = indexImage - startReference.ParameterId;
+                                                    if (startMatcher.AddPoint(indexImage, new ImageStartPoint(center.x, center.y, center.z)))
+                                                        matchedStartId = startMatcher.MatchedImageId;
+                                                }
+                                                else if (!startReference.UsesSequenceMatching && startReference.IsStartCandidate(center.x, center.y, center.z))
+                                                {
+                                                    matchedStartId = indexImage;
+                                                }
+                                                if (matchedStartId.HasValue)
+                                                {
+                                                    // 轨迹或邻域自动选定的图片可能早于当前帧，偏移必须使用选定 ID，不能用完成确认的最新 ID。
+                                                    runtimeImageParameterOffsets[alignmentKey] = matchedStartId.Value - startReference.ParameterId;
+                                                    if (startMatcher != null && startMatcher.UsedAutomaticSelection)
+                                                        ShowMessage($"{item.Key} 第 {segmentIndex + 1} 段起点参数 {startReference.ParameterId} ↔ 图片 {matchedStartId.Value}，{startMatcher.ConfirmationMethod}，距离 {startMatcher.BestError * 1000:F3} mm。");
                                                     // 起点前收到的原图仍在采集集合内；锁定偏移后从本段首帧重放，
                                                     // 保证起点参数 ID 大于零时，其前面的有效参数也能正常检测。
                                                     replayAlignedFrames = true;
@@ -2916,7 +2941,8 @@ namespace _3DLaserGlueInspection
                                     dictData[pendingKey] = new Data();
                                 }
                                 partResult = totalResult = false;
-                                ShowMessage($"{item.Key} 第 {segmentIndex + 1} 段未找到涂胶对齐起点。", LogType.ng);
+                                ShowMessage($"{item.Key} 第 {segmentIndex + 1} 段未找到涂胶对齐起点。"
+                                    + (startMatcher == null ? "" : startMatcher.GetDiagnosticMessage()), LogType.ng);
                             }
 
                             if (!bTaskRun) 
