@@ -219,8 +219,8 @@ namespace _3DLaserGlueInspection
         /// <param name="imageId">从零开始的本段实际采集图片 ID。</param>
         /// <param name="parameterCount">当前相机在该段可用的参数数量。</param>
         /// <returns>有效参数 ID；起点尚未匹配或超出参数范围时为 -1。</returns>
-        /// <remarks>使用并发字典供处理与显示任务读取；不修改车型配置。</remarks>
-        private int GetRuntimeParameterId(string cameraKey, int segmentIndex, int imageId, int parameterCount)
+        /// <remarks>处理线程和主界面共用并发字典，使检测与结果绘制读取同一帧参数；不修改车型配置。</remarks>
+        internal int GetRuntimeParameterId(string cameraKey, int segmentIndex, int imageId, int parameterCount)
         {
             int? offset = runtimeImageParameterOffsets.TryGetValue(GetRuntimeAlignmentKey(cameraKey, segmentIndex), out int value) ? value : (int?)null;
             return ImageParameterAlignment.GetParameterId(imageId, offset, parameterCount);

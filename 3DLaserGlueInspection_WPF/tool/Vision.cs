@@ -1092,7 +1092,7 @@ namespace _3DLaserGlueInspection
             return result;
         }
 
-        /// <summary>从原图基准框提取激光点，经标定、显示缩放及角度补偿后拟合，并将直线与分类点同步尺寸矫正。</summary>
+        /// <summary>直接在原图基准框内取激光像素点，以像素垂距拟合基准线，再将直线和分类点转换到检测轮廓坐标。</summary>
         /// <param name="image">本帧完整原图，须非空；不修改或释放。</param>
         /// <param name="camera">相机配置，提供像素偏移，不允许为空。</param>
         /// <param name="calibration">像素到物理平面的标定参数，不允许为空。</param>
@@ -1100,10 +1100,10 @@ namespace _3DLaserGlueInspection
         /// <param name="frame">本帧配置，提供基准框、坐标模式和尺寸矩阵，调用期间不得修改。</param>
         /// <param name="cut">本段配置；scaleSize 为每毫米的轮廓坐标单位，须大于零。</param>
         /// <param name="angleScale">X 方向角度补偿比例，默认为 1，须为大于 1e-6 的有限值。</param>
-        /// <param name="applySizeCorrection">是否将拟合直线及分类点转换到尺寸矫正后的坐标，默认为 true。</param>
+        /// <param name="applySizeCorrection">默认为 true，使直线及分类点与已矫正轮廓一致；尺寸试算传 false 并随后应用候选矩阵。</param>
         /// <param name="extractedPixels">可复用的激光像素点，须包含相机偏移；为空时重新提取，不由本方法释放。</param>
         /// <returns>未启用原图基准框时为空；成功返回本帧直线及分类点快照，提取或拟合异常转换为带原因的失败结果。</returns>
-        /// <remarks>只释放内部创建的 Mat；返回值不依赖输入图像的生命周期，不修改车型参数。</remarks>
+        /// <remarks>原图拟合采用固定 2 像素阈值，分类在透视转换前完成；框几何始终使用原图坐标。只释放内部创建的 Mat，不修改车型参数。</remarks>
         public static BaseLineResult PrepareImageBaseLine(Mat image, CamParam camera, CameraParameters calibration,
             PoseParameters lightPose, ImageSet frame, CutSet cut, double angleScale = 1, bool applySizeCorrection = true, Mat extractedPixels = null)
         {
@@ -1114,23 +1114,103 @@ namespace _3DLaserGlueInspection
                     throw new InvalidOperationException("基准线坐标转换比例无效。");
                 using (Mat pixels = ExtractImageBaseLinePoints(image, camera, frame, extractedPixels))
                 {
-                    GetXY(calibration, lightPose, pixels, out Mat physical);
-                    using (physical)
-                    {
-                        scalePoint(physical, cut, 90 - lightPose.rx, out Mat scaled);
-                        using (scaled)
-                        {
-                            for (int i = 0; i < scaled.Rows; i++) scaled.At<double>(i, 0) *= angleScale;
-                            int status = ransacFitLineFast(scaled.CvPtr, out double vx, out double vy,
-                                out double x, out double y, 0.5f * cut.scaleSize);
-                            if (status != 0) return BaseLineResult.Failure("原图基准点拟合失败（状态 " + status + "）。");
-                            BaseLineResult line = CreateBaseLineFitResult(scaled, vx, vy, x, y, 0.5f * cut.scaleSize);
-                            return applySizeCorrection ? TransformBaseLine(line, frame.GetSizeCorrectionMatrix()) : line;
-                        }
-                    }
+                    // 原图像素垂距独立于物理坐标缩放；该阈值用于排除亮带内明显跳行的候选点。
+                    const float distanceThresholdPixels = 1.0f;
+                    int status = ransacFitLineFast(pixels.CvPtr, out double vx, out double vy,
+                        out double x, out double y, distanceThresholdPixels);
+                    if (status != 0) return BaseLineResult.Failure("原图基准点拟合失败（状态 " + status + "）。");
+
+                    BaseLineResult pixelLine = CreateBaseLineFitResult(pixels, vx, vy, x, y, distanceThresholdPixels);
+                    BaseLineResult line = ProjectImageBaseLine(pixelLine, calibration, lightPose, cut, angleScale);
+                    return applySizeCorrection ? TransformBaseLine(line, frame.GetSizeCorrectionMatrix()) : line;
                 }
             }
             catch (Exception ex) { return BaseLineResult.Failure(ex.Message); }
+        }
+
+        /// <summary>映射像素拟合线的两个采样点并重建物理基准线，同时把分类点投影到同一轮廓坐标供显示。</summary>
+        /// <param name="pixelLine">使用含相机偏移的像素坐标拟合的结果，内点须覆盖至少两个不同的沿线位置；输入结果按只读使用。</param>
+        /// <param name="calibration">当前相机的像素到光平面标定参数，不允许为空。</param>
+        /// <param name="lightPose">光平面相对相机的位姿，用于射线求交和轮廓 Y 方向缩放。</param>
+        /// <param name="cut">当前检测段配置，提供正的每毫米坐标倍数和画布尺寸。</param>
+        /// <param name="angleScale">已校验为大于 1e-6 的有限 X 方向角度补偿比例。</param>
+        /// <returns>尺寸矫正前的物理基准线及原有分类点；源线无效、采样跨度不足或投影无效时返回失败结果。</returns>
+        /// <remarks>所有临时 Mat 均在方法内释放；调用期间不得修改输入参数。标定或原生计算异常由上层转换为当前帧失败。</remarks>
+        private static BaseLineResult ProjectImageBaseLine(BaseLineResult pixelLine, CameraParameters calibration,
+            PoseParameters lightPose, CutSet cut, double angleScale)
+        {
+            if (!pixelLine.IsValid) return pixelLine;
+            if (pixelLine.InlierPoints.Length < 2) return BaseLineResult.Failure("原图基准线的有效拟合点不足。");
+
+            // 在内点覆盖的范围内选取拟合线上的两端，避免用相距过近的点求方向或向框外外推。
+            double first = double.PositiveInfinity, last = double.NegativeInfinity;
+            foreach (OpenCvSharp.Point2d point in pixelLine.InlierPoints)
+            {
+                double along = (point.X - pixelLine.X) * pixelLine.Vx + (point.Y - pixelLine.Y) * pixelLine.Vy;
+                first = Math.Min(first, along);
+                last = Math.Max(last, along);
+            }
+            if (last - first < 1e-9) return BaseLineResult.Failure("原图基准线的拟合点跨度不足。");
+
+            OpenCvSharp.Point2d[][] groups = { pixelLine.InlierPoints, pixelLine.RejectedPoints };
+            using (Mat pixels = new Mat(2 + groups[0].Length + groups[1].Length, 2, MatType.CV_64FC1))
+            {
+                pixels.At<double>(0, 0) = pixelLine.X + first * pixelLine.Vx;
+                pixels.At<double>(0, 1) = pixelLine.Y + first * pixelLine.Vy;
+                pixels.At<double>(1, 0) = pixelLine.X + last * pixelLine.Vx;
+                pixels.At<double>(1, 1) = pixelLine.Y + last * pixelLine.Vy;
+                int row = 2;
+                foreach (OpenCvSharp.Point2d[] group in groups)
+                    foreach (OpenCvSharp.Point2d point in group)
+                    {
+                        pixels.At<double>(row, 0) = point.X;
+                        pixels.At<double>(row, 1) = point.Y;
+                        row++;
+                    }
+
+                // 标定为透视映射，不能把像素方向向量当作位置直接变换。线端点和显示点共用一次标定。
+                GetXY(calibration, lightPose, pixels, out Mat physical);
+                using (physical)
+                {
+                    if (physical.Rows != pixels.Rows || physical.Cols != 2 || physical.Type() != MatType.CV_64FC1)
+                        return BaseLineResult.Failure("原图基准点转换到光平面失败。");
+                    scalePoint(physical, cut, 90 - lightPose.rx, out Mat scaled);
+                    using (scaled)
+                    {
+                        double x = scaled.At<double>(0, 0) * angleScale, y = scaled.At<double>(0, 1);
+                        BaseLineResult line = BaseLineResult.Create(scaled.At<double>(1, 0) * angleScale - x,
+                            scaled.At<double>(1, 1) - y, x, y);
+                        if (!line.IsValid) return line;
+
+                        row = 2;
+                        line.InlierPoints = ReadProjectedBaseLinePoints(scaled, ref row, groups[0].Length, angleScale);
+                        line.RejectedPoints = ReadProjectedBaseLinePoints(scaled, ref row, groups[1].Length, angleScale);
+                        return line;
+                    }
+                }
+            }
+        }
+
+        /// <summary>从批量投影结果复制一类显示点，保留像素拟合时的分类并应用轮廓 X 方向角度补偿。</summary>
+        /// <param name="scaled">尺寸矫正前的两列双精度轮廓点，输入 Mat 由调用方释放。</param>
+        /// <param name="row">该类的起始行，返回时推进到下一类的起始行。</param>
+        /// <param name="count">该类的原始点数，须非负且不超过起始行后的剩余行数。</param>
+        /// <param name="angleScale">已校验的有限正 X 方向角度补偿比例。</param>
+        /// <returns>本帧独立的显示点数组，省略不能绘制的非有限坐标；没有有效点时为空数组。</returns>
+        private static OpenCvSharp.Point2d[] ReadProjectedBaseLinePoints(Mat scaled, ref int row, int count, double angleScale)
+        {
+            if (count == 0) return Array.Empty<OpenCvSharp.Point2d>();
+            var points = new OpenCvSharp.Point2d[count];
+            int validCount = 0;
+            int endRow = row + count;
+            for (; row < endRow; row++)
+            {
+                double x = scaled.At<double>(row, 0) * angleScale, y = scaled.At<double>(row, 1);
+                if (SizeCorrectionMatrix.IsFinite(x) && SizeCorrectionMatrix.IsFinite(y))
+                    points[validCount++] = new OpenCvSharp.Point2d(x, y);
+            }
+            if (validCount != count) Array.Resize(ref points, validCount);
+            return points;
         }
 
         /// <summary>将本帧基准线及分类点同步进行仿射尺寸矫正，不重新拟合或重新分类。</summary>
@@ -2361,8 +2441,8 @@ namespace _3DLaserGlueInspection
 
     /// <summary>保存本帧拟合基准线、失败原因及候选点分类，为检测和设置界面提供一致的物理坐标快照。</summary>
     /// <remarks>
-    /// 有效结果的 Vx、Vy 为单位方向，X、Y 为线上一点；分类按最终直线和矫正前拟合阈值确定。
-    /// InlierPoints 与 RejectedPoints 只包含基准框实际取到的有限点，与直线同步变换，不能在尺寸矫正后重新分类。
+    /// 有效结果的 Vx、Vy 为单位方向，X、Y 为线上一点；点分类按实际拟合坐标中的直线及阈值确定，原图框用像素，旧轮廓框用矫正前轮廓单位。
+    /// InlierPoints 与 RejectedPoints 只包含基准框实际取到的有限点，与直线使用同一坐标系；变换后沿用原有分类。
     /// 结果不存入车型参数、不持有 Mat；构造完成后按只读对象使用，内部点数组禁止修改，可供同帧检测结果副本共享。
     /// </remarks>
     public sealed class BaseLineResult

@@ -2927,33 +2927,6 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>在设置界面的检测结果上叠加本帧基准候选点，用青色内点和橙色剔除点及数量说明区分类别。</summary>
-        /// <remarks>
-        /// 仅在 UI 线程、完整检测结果绘制后调用；沿用结果图的零偏移轮廓坐标，不重新取点或拟合。
-        /// 快照缺失、拟合失败或当前帧未启用基准线时不叠加；点层随原结果图清空，不保留上一帧图形。
-        /// 分类按最终直线与拟合阈值确定，显示不修改检测参数、测量值或 OK/NG 判定，也不拥有 Mat 资源。
-        /// </remarks>
-        private void ShowBaseLineFitPoints()
-        {
-            BaseLineResult line = resultData?.baseLineFit;
-            if (line == null || !line.IsValid
-                || !cutSet.imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex].isUseBaseLine)
-                return;
-
-            var inliers = new PointCollection();
-            foreach (OpenCvSharp.Point2d point in line.InlierPoints)
-                inliers.Add(new System.Windows.Point(point.X, point.Y));
-            var rejected = new PointCollection();
-            foreach (OpenCvSharp.Point2d point in line.RejectedPoints)
-                rejected.Add(new System.Windows.Point(point.X, point.Y));
-
-            // 分类点使用更大的标记覆盖灰色原轮廓，剔除点再加大一级，缩放后仍可辨认。
-            hWindowModel.AddPoints(inliers, Colors.Cyan, 4);
-            hWindowModel.AddPoints(rejected, Colors.Orange, 5);
-            hWindowModel.AddTextBlock($"拟合点（青色）：{inliers.Count}", Colors.Cyan, 10, 130);
-            hWindowModel.AddTextBlock($"剔除点（橙色）：{rejected.Count}", Colors.Orange, 10, 154);
-        }
-
         /// <summary>切换当前参数位置的显示方式，原始时间戳按本批映射的图片 ID 读取，检测结果叠加本帧基准拟合点分类。</summary>
         /// <param name="sender">显示方式选择控件，不读取其实例。</param>
         /// <param name="e">选择变化事件，不修改事件标记。</param>
@@ -3008,20 +2981,8 @@ namespace _3DLaserGlueInspection.subForm
                 case 3:
                     if (hXLDCont10mm3D != null && !hXLDCont10mm3D.Empty())
                     {
-                        if (!outMaxRegion.Empty() && !outRegionRectangle2.Empty())
-                        {
-                            GlobalVarAndFunc.ShowImageData(cutSet.ShowWidth, cutSet.ShowHeight, cutSet, cutSet.imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex],
-                                hXLDCont10mm3D, outMaxRegion, outRegionRectangle2, resultData, bResult, ref hWindowModel, ref showing, ref olockShow, 0, 0);
-
-                        }
-                        else
-                        {
-                            //GlobalVarAndFunc.ShowImageData(cutSet.ShowWidth, cutSet.ShowHeight, cutSet, hXLDCont10mm3D, ref hWindowModel, ref showing, ref olockShow, 0, 0);
-
-                            GlobalVarAndFunc.ShowImageData(cutSet.ShowWidth, cutSet.ShowHeight, cutSet, cutSet.imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex],
-                               hXLDCont10mm3D, outMaxRegion, outRegionRectangle2, resultData, bResult, ref hWindowModel, ref showing, ref olockShow, 0, 0);
-                        }
-                        ShowBaseLineFitPoints();
+                        GlobalVarAndFunc.ShowImageData(cutSet.ShowWidth, cutSet.ShowHeight, cutSet, cutSet.imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex],
+                            hXLDCont10mm3D, outMaxRegion, outRegionRectangle2, resultData, bResult, ref hWindowModel, ref showing, ref olockShow);
                     }
                     else
                     {

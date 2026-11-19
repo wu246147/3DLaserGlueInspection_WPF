@@ -611,6 +611,10 @@ namespace _3DLaserGlueInspection
             }
         }
 
+        /// <summary>按结果列表选择定位相机和采集帧，用本次对齐后的参数绘制轮廓、测量结果和基准拟合点。</summary>
+        /// <param name="sender">触发选择变更的控件，本方法通过窗口字段读取当前选择。</param>
+        /// <param name="e">当前选择变更事件，不修改事件状态。</param>
+        /// <remarks>在窗口 UI 线程调用。轮廓和区域矩阵由检测模型持有；显示过程中只读取，绘制失败时报告原异常。</remarks>
         private void _2DResultDataGrid_SelectedCellsChanged(object sender, SelectedCellsChangedEventArgs e)
         {
             try
@@ -661,42 +665,41 @@ namespace _3DLaserGlueInspection
                                 model.outLineDict[camKey][segmentIndex].ContainsKey(model.ImageKeys[camKey][segmentIndex][segmentSubIndex]))
                             {
                                 var cutSet = model.sets[model.car.Name].CutSets[segmentIndex];
+                                long imageKey = model.ImageKeys[camKey][segmentIndex][segmentSubIndex];
+                                Mat contour = model.outLineDict[camKey][segmentIndex][imageKey];
+                                int width = (int)model.displaySize[camKey][segmentIndex].Width;
+                                int height = (int)model.displaySize[camKey][segmentIndex].Height;
+                                var imageSets = cutSet.imageSet[columnIndex];
+                                int parameterId = model.GetRuntimeParameterId(camKey, segmentIndex, segmentSubIndex,
+                                    Math.Min(cutSet.ImageNum, imageSets.Count));
 
-                                // 显示检测结果
-                                Mat hXLDCont10mm = model.outLineDict[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-                                if (model.glueRegionDict.ContainsKey(camKey) && model.glueRegionDict[camKey].Count > segmentIndex && model.glueRegionDict[camKey][segmentIndex].ContainsKey(model.ImageKeys[camKey][segmentIndex][segmentSubIndex]))
+                                model.glueRegionDict[camKey][segmentIndex].TryGetValue(imageKey, out Mat region);
+                                model.glueSmallRectRegionDict[camKey][segmentIndex].TryGetValue(imageKey, out Mat rectangle);
+                                // 没有胶区域时仍可能有有效的基准拟合结果，按同一帧数据绘制。
+                                if (parameterId >= 0
+                                    && model.glueDataDict[camKey][segmentIndex].TryGetValue(imageKey, out Data data)
+                                    && (region != null || data.baseLineFit?.IsValid == true)
+                                    && model.glueResultDict[camKey][segmentIndex].TryGetValue(imageKey, out BResult bResult))
                                 {
-                                    Mat hRegion = model.glueRegionDict[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-                                    Mat hRegionSmallestRectangle2 = model.glueSmallRectRegionDict[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-                                    Data data = model.glueDataDict[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-                                    BResult bResult = model.glueResultDict[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-
-
-
-
-                                    GlobalVarAndFunc.ShowImageData((int)model.displaySize[camKey][segmentIndex].Width, 
-                                        (int)model.displaySize[camKey][segmentIndex].Height, cutSet, cutSet.imageSet[columnIndex][segmentSubIndex],
-                                        hXLDCont10mm, 
-                                        hRegion, 
-                                        hRegionSmallestRectangle2, 
-                                        data, bResult,ref hWindowControl, 
-                                        ref showing,ref olockShow);
+                                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, imageSets[parameterId], contour,
+                                        region, rectangle, data, bResult, ref hWindowControl, ref showing, ref olockShow);
                                 }
                                 else
                                 {
-                                    GlobalVarAndFunc.ShowImageData((int)model.displaySize[camKey][segmentIndex].Width, (int)model.displaySize[camKey][segmentIndex].Height, cutSet, hXLDCont10mm,
-                                         ref hWindowControl, ref showing, ref olockShow);
+                                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, contour,
+                                        ref hWindowControl, ref showing, ref olockShow);
                                 }
 
                                 // 显示2d图像位置
                                 {
                                     hWindowModel.RemoveChildren(model.showCheckPoint);
-                                    System.Windows.Point point = model.glue2DCheckPoint[camKey][segmentIndex][model.ImageKeys[camKey][segmentIndex][segmentSubIndex]];
-                                    model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
+                                    if (model.glue2DCheckPoint[camKey][segmentIndex].TryGetValue(imageKey, out System.Windows.Point point))
+                                        model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
                                 }
 
                                 return;
                             }
+                            hWindowControl.SetImageSource(null);
                         }
                     }
                 }

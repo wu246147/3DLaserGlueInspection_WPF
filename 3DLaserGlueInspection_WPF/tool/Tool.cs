@@ -908,18 +908,18 @@ namespace _3DLaserGlueInspection
                 : side == 2 ? Resources.LanguageDict.RightGlueWidth : Resources.LanguageDict.GlueWidth;
         }
 
-        /// <summary>绘制完整物理轮廓、胶区域、尺寸、基准线和气泡结果，并在独立涂胶 ROI 无效时显示具体原因。</summary>
+        /// <summary>绘制完整物理轮廓、胶区域、尺寸、基准线及分类点和气泡结果，并在独立涂胶 ROI 无效时显示具体原因。</summary>
         /// <param name="showWidth">轮廓显示宽度，单位为毫米。</param>
         /// <param name="showHeight">轮廓显示高度，单位为毫米。</param>
         /// <param name="cutSet">检测段配置，提供坐标缩放倍数。</param>
         /// <param name="set">当前图片检测配置，决定各检测项显示。</param>
         /// <param name="hXLDCont10mm">用于显示的完整物理轮廓，本方法不修改或释放。</param>
-        /// <param name="hRegion">本帧胶区域点，允许为空区域，不由本方法释放。</param>
-        /// <param name="hRegionSmallestRectangle2">胶区域外接矩形点，允许为空区域，不由本方法释放。</param>
-        /// <param name="data">本帧尺寸、基准线、气泡和 ROI 错误信息。</param>
+        /// <param name="hRegion">本帧胶区域点。未检出胶时可为空引用或空矩阵，不由本方法释放。</param>
+        /// <param name="hRegionSmallestRectangle2">胶区域外接矩形点，可为空引用或空矩阵，不由本方法释放。</param>
+        /// <param name="data">本帧尺寸、基准线、拟合点快照、气泡和 ROI 错误信息，调用期间须有效。</param>
         /// <param name="bResult">本帧各检测项及整体判定，用于选择显示颜色。</param>
         /// <param name="imageControl">接收绘制结果的图像控件，不允许为空。</param>
-        /// <param name="showing">显示重入标志，绘制结束后由原有 finally 恢复。</param>
+        /// <param name="showing">显示重入标志，本次绘制开始时置位，完成或报告绘制错误后清除。</param>
         /// <param name="olockShow">显示同步锁；调用方须为同一控件使用相同锁对象。</param>
         /// <param name="offsetX">轮廓到显示画布的水平偏移，单位为轮廓坐标，默认为零。</param>
         /// <param name="offsetY">轮廓到显示画布的垂直偏移，单位为轮廓坐标，默认为零。</param>
@@ -965,7 +965,7 @@ namespace _3DLaserGlueInspection
                       
 
 
-                        if (!hRegion.Empty())
+                        if (hRegion != null && !hRegion.Empty())
                         {
                             //Console.WriteLine($"text value :");
                             string text1 = GetGlueWidthLabel(data.glueWidthSide) + ":" + $"{data.glueWidth:0.00}mm";
@@ -1008,18 +1008,17 @@ namespace _3DLaserGlueInspection
                             //DispPolygonjHWindowControlEvent(regionPoints, Colors.Red, "fill");
 
                             //Console.WriteLine($"regionSmallestRectangle :");
-                            PointCollection regionSmallestRectangle2Points = new PointCollection();
-                            for (int i = 0; i < hRegionSmallestRectangle2.Rows; i++)
+                            if (hRegionSmallestRectangle2 != null && !hRegionSmallestRectangle2.Empty())
                             {
-                                System.Windows.Point point = new System.Windows.Point();
-                                point.X = hRegionSmallestRectangle2.At<double>(i, 0)+ offsetX;
-                                point.Y = hRegionSmallestRectangle2.At<double>(i, 1) + offsetY;
-                                regionSmallestRectangle2Points.Add(point);
-                                //Console.WriteLine($"point:{point}");
+                                PointCollection regionSmallestRectangle2Points = new PointCollection();
+                                for (int i = 0; i < hRegionSmallestRectangle2.Rows; i++)
+                                {
+                                    regionSmallestRectangle2Points.Add(new System.Windows.Point(
+                                        hRegionSmallestRectangle2.At<double>(i, 0) + offsetX,
+                                        hRegionSmallestRectangle2.At<double>(i, 1) + offsetY));
+                                }
+                                imageControl.AddPolygon(regionSmallestRectangle2Points, Colors.Blue, "margin");
                             }
-
-                            //DispPolygonjHWindowControlEvent(regionSmallestRectangle2Points, Colors.Blue, "margin");
-                            imageControl.AddPolygon(regionSmallestRectangle2Points, Colors.Blue, "margin");
                         }
 
 
@@ -1057,11 +1056,8 @@ namespace _3DLaserGlueInspection
                             if (ignoredHeightPoints.Count >= 2)
                             {
                                 imageControl.AddPolyline(ignoredHeightPoints, Colors.Yellow);
-
-
                             }
-
-                           
+                            ShowBaseLineFitPoints(imageControl, data.baseLineFit, offsetX, offsetY);
                         }
 
 
@@ -1121,6 +1117,26 @@ namespace _3DLaserGlueInspection
                 }
                 showing = false;
             }
+        }
+
+        /// <summary>批量叠加基准候选点和数量图例，与灰色轮廓使用相同画布偏移，并沿用检测阶段的分类。</summary>
+        /// <param name="imageControl">接收叠加点和图例的图像控件，不允许为空。</param>
+        /// <param name="line">本帧的基准拟合快照，坐标与轮廓一致。为空或无效时跳过。</param>
+        /// <param name="offsetX">轮廓到画布的水平偏移，单位与点坐标一致。</param>
+        /// <param name="offsetY">轮廓到画布的垂直偏移，单位与点坐标一致。</param>
+        /// <remarks>在控件所属 UI 线程、底图重绘后调用。点集只读，图形随当前结果图一起清除。</remarks>
+        private static void ShowBaseLineFitPoints(ImageControl2 imageControl, BaseLineResult line, double offsetX, double offsetY)
+        {
+            if (line == null || !line.IsValid || (line.InlierPoints.Length == 0 && line.RejectedPoints.Length == 0))
+                return;
+
+            // 拟合点可能与基准线或屏蔽线重合，增大点的直径以便在线条两侧仍能辨认。
+            imageControl.AddPoints(line.InlierPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
+                Colors.Cyan, 6);
+            imageControl.AddPoints(line.RejectedPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
+                Colors.Orange, 7);
+            imageControl.AddTextBlock($"拟合点（青色）：{line.InlierPoints.Length}", Colors.Cyan, 10, 130);
+            imageControl.AddTextBlock($"剔除点（橙色）：{line.RejectedPoints.Length}", Colors.Orange, 10, 154);
         }
 
         /// <summary>
