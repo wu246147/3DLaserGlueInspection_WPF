@@ -318,6 +318,7 @@ namespace _3DLaserGlueInspection
         /// </summary>
         /// <remarks>
         /// 由主窗口创建的独立线程调用，同一实例不可重入；通过 stop 请求结束，设备和当前检测状态在整个任务期间由本流程管理。
+        /// 存图交给后台线程并行执行，本线程等待图片和位姿文件全部保存结束后才继续，避免下一轮清理正在使用的图像。
         /// 检测异常按现有逻辑写入日志；清理或通知中的异常仍可能向调用线程传播，RunFinished 不代表所有设备均已成功关闭。
         /// </remarks>
         public void MainRun()
@@ -1409,51 +1410,14 @@ namespace _3DLaserGlueInspection
                             {
                                 string OKNG = partResult ? "OK" : "NG";
                                 string basePath = $"{set.OtherSet.SaveImagePath}\\{car.Name}\\{dateTime:yyyy-MM-dd}\\{dateTime:yyyy-MM-dd HH_mm_ss} {inVIN} {OKNG}";
-                                Directory.CreateDirectory(basePath);
-
-                                foreach (var camValue in Images)//相机
-                                {
-                                    for (int i = 0; i < camValue.Value.Count; i++)//段数
-                                    {
-                                        if (camValue.Value[i].Count > 0)
-                                        {
-                                            string imageDirectory = $"{basePath}\\{i}\\{camValue.Key}";
-                                            Directory.CreateDirectory(imageDirectory);
-                                            foreach (var image in camValue.Value[i])//图片
-                                            {
-                                                //image.Value.WriteImage("png 1", 0, $"{imageDirectory}\\{image.Key:000000000000}.png");
-                                                Cv2.ImWrite($"{imageDirectory}\\{image.Key:000000000000}.png", image.Value);
-
-                                            }
-                                        }
-                                    }
-                                }
-                                using (FileStream stream = new FileStream($"{basePath}\\robotPoseKeys.xml", FileMode.Create))
-                                {
-                                    new XmlSerializer(robotPoseKeys.GetType()).Serialize(stream, robotPoseKeys);
-                                }
-                                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues.xml", FileMode.Create))
-                                {
-                                    //转化
-                                    List<double[]> pose = new List<double[]>();
-                                    foreach (var poseKey in robotPoseValues)
-                                    {
-                                        pose.Add(currentCameraIsSevenAxis
-                                             ? new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.R7, poseKey.PoseType }
-                                             : new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.PoseType });
-                                    }
-                                    new XmlSerializer(pose.GetType()).Serialize(stream, pose);
-                                }
-                                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues", FileMode.Create))
-                                {
-                                    new BinaryFormatter().Serialize(stream, robotPoseValues);
-                                }
+                                // 此处是检测主线程；后台任务不访问 UI，等待结束后才允许数据库保存和下一轮检测。
+                                SaveInspectionImagesAsync(basePath, currentCameraIsSevenAxis).GetAwaiter().GetResult();
+                                ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.ImageStorageCompleted);
                             }
                             catch (Exception ex)
                             {
                                 ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.ImageStorageException + ex.ToString(), LogType.ng);
                             }
-                            ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.ImageStorageCompleted);
                         }
                     }
 
@@ -3263,6 +3227,82 @@ namespace _3DLaserGlueInspection
         }
 
       
+        /// <summary>
+        /// 在后台保存本轮检测原图和机器人位姿，保持原有目录、PNG 编码参数及三份位姿文件格式。
+        /// 先创建非空相机分段目录并收集文件路径与 Mat 引用，再以最多四路并发编码写盘，全部成功后串行保存位姿。
+        /// </summary>
+        /// <param name="basePath">本轮检测的输出根目录，不允许为空或非法路径；不存在时创建，已有同名文件按原逻辑覆盖。</param>
+        /// <param name="currentCameraIsSevenAxis">本轮相机是否使用七轴标定；为 true 时在位姿 XML 的 PoseType 前保存 R7，否则保持六轴格式。</param>
+        /// <returns>表示整个保存过程的任务；成功表示所有图片及位姿文件均已写完并关闭，失败通过任务向等待方传播异常。</returns>
+        /// <remarks>
+        /// 仅在采集和图像处理任务结束后调用，同一实例不可并发保存；调用方必须等待任务结束才能清空集合、修改位姿或释放 Mat。
+        /// 仅复制路径和图像引用，不克隆或释放原图，图像所有权仍由检测主流程持有；后台任务不调用 UI 或日志。
+        /// 并发上限同时受逻辑处理器数量限制，避免大量任务争用磁盘；即使某张失败，也会等待已经启动的写入结束才返回失败。
+        /// 失败时可能留下已保存的部分文件，由现有上层异常处理记录；不会回滚文件或在停止请求时提前释放图像。
+        /// </remarks>
+        /// <exception cref="IOException">目录或文件写入失败，或 OpenCV 返回图片写入失败；并行写入异常可能包装在 AggregateException 中。</exception>
+        /// <exception cref="AggregateException">一个或多个并行图片保存操作失败，内部异常保留具体错误信息。</exception>
+        private Task SaveInspectionImagesAsync(string basePath, bool currentCameraIsSevenAxis)
+        {
+            return Task.Run(() =>
+            {
+                Directory.CreateDirectory(basePath);
+                var imageFiles = new List<KeyValuePair<string, Mat>>();
+                foreach (var camValue in Images)
+                {
+                    for (int i = 0; i < camValue.Value.Count; i++)
+                    {
+                        var segmentImages = camValue.Value[i];
+                        if (segmentImages.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        string imageDirectory = $"{basePath}\\{i}\\{camValue.Key}";
+                        Directory.CreateDirectory(imageDirectory);
+                        foreach (var image in segmentImages)
+                        {
+                            imageFiles.Add(new KeyValuePair<string, Mat>(
+                                $"{imageDirectory}\\{image.Key:000000000000}.png", image.Value));
+                        }
+                    }
+                }
+
+                // 按图片分配工作，单相机、单分段也能并行；只读原图，避免逐张克隆带来的内存开销。
+                Parallel.ForEach(imageFiles, new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount))
+                }, image =>
+                {
+                    if (!Cv2.ImWrite(image.Key, image.Value))
+                    {
+                        throw new IOException($"图片保存失败：{image.Key}");
+                    }
+                });
+
+                using (FileStream stream = new FileStream($"{basePath}\\robotPoseKeys.xml", FileMode.Create))
+                {
+                    new XmlSerializer(robotPoseKeys.GetType()).Serialize(stream, robotPoseKeys);
+                }
+                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues.xml", FileMode.Create))
+                {
+                    // 保留六轴的七个字段、七轴的八个字段及原有排列，兼容历史模拟读取。
+                    List<double[]> pose = new List<double[]>();
+                    foreach (var poseKey in robotPoseValues)
+                    {
+                        pose.Add(currentCameraIsSevenAxis
+                            ? new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.R7, poseKey.PoseType }
+                            : new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.PoseType });
+                    }
+                    new XmlSerializer(pose.GetType()).Serialize(stream, pose);
+                }
+                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues", FileMode.Create))
+                {
+                    new BinaryFormatter().Serialize(stream, robotPoseValues);
+                }
+            });
+        }
+
         private void clearData()
         {
             #region 清除数据
