@@ -724,6 +724,9 @@
   <data name="PictureList" xml:space="preserve">
     <value>图片列表</value>
   </data>
+  <data name="NgPictureList" xml:space="preserve">
+    <value>NG检测图片</value>
+  </data>
   <data name="PictureSet" xml:space="preserve">
     <value>图片设置</value>
   </data>

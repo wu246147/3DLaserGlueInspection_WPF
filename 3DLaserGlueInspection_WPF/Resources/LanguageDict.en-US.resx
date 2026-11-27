@@ -726,6 +726,9 @@ Glue Inspection</value>
   <data name="PictureList" xml:space="preserve">
     <value>Image List</value>
   </data>
+  <data name="NgPictureList" xml:space="preserve">
+    <value>NG Images</value>
+  </data>
   <data name="PictureSet" xml:space="preserve">
     <value>DetSet</value>
   </data>

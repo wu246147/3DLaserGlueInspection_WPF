@@ -908,235 +908,307 @@ namespace _3DLaserGlueInspection
                 : side == 2 ? Resources.LanguageDict.RightGlueWidth : Resources.LanguageDict.GlueWidth;
         }
 
-        /// <summary>绘制完整物理轮廓、胶区域、尺寸、基准线及分类点和气泡结果，并在独立涂胶 ROI 无效时显示具体原因。</summary>
-        /// <param name="showWidth">轮廓显示宽度，单位为毫米。</param>
-        /// <param name="showHeight">轮廓显示高度，单位为毫米。</param>
-        /// <param name="cutSet">检测段配置，提供坐标缩放倍数。</param>
-        /// <param name="set">当前图片检测配置，决定各检测项显示。</param>
-        /// <param name="hXLDCont10mm">用于显示的完整物理轮廓，本方法不修改或释放。</param>
-        /// <param name="hRegion">本帧胶区域点。未检出胶时可为空引用或空矩阵，不由本方法释放。</param>
-        /// <param name="hRegionSmallestRectangle2">胶区域外接矩形点，可为空引用或空矩阵，不由本方法释放。</param>
-        /// <param name="data">本帧尺寸、基准线、拟合点快照、气泡和 ROI 错误信息，调用期间须有效。</param>
+        /// <summary>在二维控件中绘制检测轮廓、胶区域、尺寸、基准线及气泡结果。</summary>
+        /// <param name="showWidth">轮廓画布宽度，单位为毫米。</param>
+        /// <param name="showHeight">轮廓画布高度，单位为毫米。</param>
+        /// <param name="cutSet">检测段配置，提供轮廓坐标缩放倍数。</param>
+        /// <param name="set">本帧对齐后的检测配置，决定叠加项和判定阈值。</param>
+        /// <param name="hXLDCont10mm">本帧完整物理轮廓，可以为空；由调用方持有。</param>
+        /// <param name="hRegion">本帧胶区域点，可以为空；由调用方持有。</param>
+        /// <param name="hRegionSmallestRectangle2">本帧的胶区域外接矩形点，可以为空；由调用方持有。</param>
+        /// <param name="data">本帧尺寸、基准线、拟合点、气泡和 ROI 错误信息。</param>
         /// <param name="bResult">本帧各检测项及整体判定，用于选择显示颜色。</param>
-        /// <param name="imageControl">接收绘制结果的图像控件，不允许为空。</param>
-        /// <param name="showing">显示重入标志，本次绘制开始时置位，完成或报告绘制错误后清除。</param>
-        /// <param name="olockShow">显示同步锁；调用方须为同一控件使用相同锁对象。</param>
-        /// <param name="offsetX">轮廓到显示画布的水平偏移，单位为轮廓坐标，默认为零。</param>
-        /// <param name="offsetY">轮廓到显示画布的垂直偏移，单位为轮廓坐标，默认为零。</param>
-        /// <remarks>在控件所属 UI 线程调用；临时画布 Mat 在方法内释放，输入点集必须在绘制期间有效。</remarks>
+        /// <param name="imageControl">接收绘制结果的非空图像控件。</param>
+        /// <param name="showing">同一控件的显示重入标志，绘制退出时复位。</param>
+        /// <param name="olockShow">同一控件的绘制同步锁。</param>
+        /// <param name="offsetX">轮廓在画布中的水平偏移，默认为零。</param>
+        /// <param name="offsetY">轮廓在画布中的垂直偏移，默认为零。</param>
+        /// <remarks>由控件所属 UI 线程调用；输入图像保持有效，临时底图在方法内释放。绘制异常在界面显示。</remarks>
         public static void ShowImageData(int showWidth, int showHeight, CutSet cutSet,ImageSet set, Mat hXLDCont10mm, Mat hRegion, Mat hRegionSmallestRectangle2, Data data, BResult bResult,
              ref ImageControl2 imageControl, ref bool showing, ref object olockShow, double offsetX = 0, double offsetY = 0)
         {
-            if (!showing)
+            if (showing)
+                return;
+
+            showing = true;
+            try
             {
-                showing = true;
-                try
+                lock (olockShow)
                 {
-                    lock (olockShow)
+                    var control = imageControl;
+                    using (Mat mat = Mat.Zeros((int)(showHeight * cutSet.scaleSize), (int)(showWidth * cutSet.scaleSize), MatType.CV_8UC3))
                     {
-                        using (Mat mat = Mat.Zeros((int)(showHeight * cutSet.scaleSize), (int)(showWidth * cutSet.scaleSize), MatType.CV_8UC3))
-                        {
-                            //DispImageWithoutCloneHWindowControlEvent(GlobalVarAndFunc.ConvertMatToBitmapImage(mat));//扩画布
-                            imageControl.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(mat));
-                        }
-
-                        //Console.WriteLine($"mat.Size:{mat.Size()}");
-
-                        //Console.WriteLine($"Polyline :");
-
-                        PointCollection points = new PointCollection();
-                        for (int i = 0; i < hXLDCont10mm.Rows; i++)
-                        {
-                            System.Windows.Point point = new System.Windows.Point();
-                            point.X = hXLDCont10mm.At<double>(i, 0) + offsetX;
-                            point.Y = hXLDCont10mm.At<double>(i, 1) + offsetY;
-                            points.Add(point);
-
-                            //Console.WriteLine($"point:{point}");
-
-                        }
-                        //DispPolylinejHWindowControlEvent(points, Colors.Gray);
-                        //imageControl.AddPolyline(points, Colors.Gray);
-
-                        // 改成用点来显示
-                        imageControl.AddPoints(points, Colors.Gray);
-
-
-                      
-
-
-                        if (hRegion != null && !hRegion.Empty())
-                        {
-                            //Console.WriteLine($"text value :");
-                            string text1 = GetGlueWidthLabel(data.glueWidthSide) + ":" + $"{data.glueWidth:0.00}mm";
-                            string text2 = _3DLaserGlueInspection.Resources.LanguageDict.GlueHeight+":" + $"{data.glueHeight:0.00}mm";
-                            string text3 = _3DLaserGlueInspection.Resources.LanguageDict.Area+":" + $"{data.glueArea:0.00}mm²";
-
-                            imageControl.AddTextBlock(text1, (bResult.glueWidth ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
-                                (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY));
-                            imageControl.AddTextBlock(text2, (bResult.glueHeight ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
-                                (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 24));
-                            imageControl.AddTextBlock(text3, (bResult.glueArea ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
-                                (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 48));
-
-                            if (set.isUseBubbleDet)
-                            {
-                                double scale = cutSet.scaleSize > 0 ? cutSet.scaleSize : 1;
-                                string bubbleText = $"{Resources.LanguageDict.BubbleDetection}: {data.bubblePointDistance / scale:0.00}mm";
-                                imageControl.AddTextBlock(bubbleText, (bResult.bubbleResult ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
-                                (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 72));
-                            }
-
-                            //Console.WriteLine($"text result :");
-                            //hWindowControl.DispTextInImage(text, data.row, data.column);
-
-
-                            //Console.WriteLine($"region :");
-
-                            PointCollection regionPoints = new PointCollection();
-                            for (int i = 0; i < hRegion.Rows; i++)
-                            {
-                                System.Windows.Point point = new System.Windows.Point();
-                                point.X = hRegion.At<double>(i, 0)+ offsetX;
-                                point.Y = hRegion.At<double>(i, 1) + offsetY;
-                                regionPoints.Add(point);
-                                //Console.WriteLine($"point:{point}");
-                            }
-
-                            imageControl.AddPolygon(regionPoints, Color.FromArgb(128, 255, 0, 0), "fill");
-
-                            //DispPolygonjHWindowControlEvent(regionPoints, Colors.Red, "fill");
-
-                            //Console.WriteLine($"regionSmallestRectangle :");
-                            if (hRegionSmallestRectangle2 != null && !hRegionSmallestRectangle2.Empty())
-                            {
-                                PointCollection regionSmallestRectangle2Points = new PointCollection();
-                                for (int i = 0; i < hRegionSmallestRectangle2.Rows; i++)
-                                {
-                                    regionSmallestRectangle2Points.Add(new System.Windows.Point(
-                                        hRegionSmallestRectangle2.At<double>(i, 0) + offsetX,
-                                        hRegionSmallestRectangle2.At<double>(i, 1) + offsetY));
-                                }
-                                imageControl.AddPolygon(regionSmallestRectangle2Points, Colors.Blue, "margin");
-                            }
-                        }
-
-
-                        if (set.isUseBaseLine)
-                        {
-                            // 直接使用检测阶段保存的基准线参数，不重复计算基准线。
-                            double baselineOffset = set.distBaseLineThre * cutSet.scaleSize;
-                            PointCollection baselinePoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
-                                showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY, 0);
-                            PointCollection ignoredHeightPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
-                                showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY, baselineOffset);
-                            PointCollection rangeUpperPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
-                                showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY,
-                                set.distBaseLineRangeUpper * cutSet.scaleSize);
-                            PointCollection rangeLowerPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
-                                showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY,
-                                set.distBaseLineRangeLower * cutSet.scaleSize);
-                            
-                            // 屏蔽区间上限为红色，下限为绿色，距离与原生过滤算法一致。
-                            if (rangeUpperPoints.Count >= 2)
-                            {
-                                imageControl.AddPolyline(rangeUpperPoints, Colors.Red);
-                            }
-                            if (rangeLowerPoints.Count >= 2)
-                            {
-                                imageControl.AddPolyline(rangeLowerPoints, Colors.Green);
-                            }
-
-                            // 基准线
-                            if (baselinePoints.Count >= 2)
-                            {
-                                imageControl.AddPolyline(baselinePoints, Colors.Blue);
-                            }
-                            // 忽略线
-                            if (ignoredHeightPoints.Count >= 2)
-                            {
-                                imageControl.AddPolyline(ignoredHeightPoints, Colors.Yellow);
-                            }
-                            ShowBaseLineFitPoints(imageControl, data.baseLineFit, offsetX, offsetY);
-                        }
-
-
-
-                        // 字体结果显示最后
-
-                        Vision.GetGlueWidthRange(set, data.glueWidthSide, out double widthMinimum, out double widthMaximum);
-                        string textWindow1 = GetGlueWidthLabel(data.glueWidthSide) + ":" + (bResult.glueWidth ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
-                             $": {widthMinimum}~{widthMaximum}mm";
-                        string textWindow2 = _3DLaserGlueInspection.Resources.LanguageDict.GlueHeight + ":" + (bResult.glueHeight ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
-                            $": {set.heightMin}~{set.heightMax}mm";
-                        string textWindow3 = _3DLaserGlueInspection.Resources.LanguageDict.Area + ":" + (bResult.glueArea ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
-                            $": {set.areaMin}~{set.areaMax}mm²";
-                        string textWindow = textWindow1 + "\r\n" + textWindow2 + "\r\n" + textWindow3;
-                        //Console.WriteLine($"point :({10},{10})");
-                        //DispTextInImageHWindowControlEvent(textWindow, Colors.Black, 10, 10);
-                        imageControl.AddTextBlock(textWindow1, (bResult.glueWidth ? Colors.Green : Colors.Red), 10, 10);
-                        imageControl.AddTextBlock(textWindow2, (bResult.glueHeight ? Colors.Green : Colors.Red), 10, 10 + 24);
-                        imageControl.AddTextBlock(textWindow3, (bResult.glueArea ? Colors.Green : Colors.Red), 10, 10 + 48);
-                        if (!string.IsNullOrEmpty(data.glueRoiError))
-                            imageControl.AddTextBlock(data.glueRoiError, Colors.Red, 10, 10 + 96);
-
-                        // 气泡检测启用时，在结果区显示检测结果、最大点间隔和阈值。
-                        if (set.isUseBubbleDet)
-                        {
-                            double scale = cutSet.scaleSize > 0 ? cutSet.scaleSize : 1;
-                            string bubbleText = $"{Resources.LanguageDict.BubbleDetection}: {(bResult.bubbleResult ? Resources.LanguageDict.OK : Resources.LanguageDict.NG)} {Resources.LanguageDict.BubbleMaximumPointSpacing}: {data.bubblePointDistance / scale:0.00}mm {Resources.LanguageDict.Threshold}: {set.bubblePointMinDistance:0.00}mm";
-                            imageControl.AddTextBlock(bubbleText,
-                                (bResult.bubbleResult ? Colors.Green : Colors.Red), 10, 10 + 72);
-                            // 气泡检测 NG 时，连接检测出的超限间隔两个点并显示提示。
-                            if (!bResult.bubbleResult && data.bubbleGapPointValid)
-                            {
-                                PointCollection bubbleGapPoints = new PointCollection();
-                                bubbleGapPoints.Add(new System.Windows.Point(data.bubbleGapStartX + offsetX, data.bubbleGapStartY + offsetY));
-                                bubbleGapPoints.Add(new System.Windows.Point(data.bubbleGapEndX + offsetX, data.bubbleGapEndY + offsetY));
-                                imageControl.AddPolyline(bubbleGapPoints, Colors.Orange, 3);
-                                int promptX = (int)((data.bubbleGapStartX + data.bubbleGapEndX) / 2 + offsetX);
-                                int promptY = (int)((data.bubbleGapStartY + data.bubbleGapEndY) / 2 + offsetY);
-                                imageControl.AddTextBlock(Resources.LanguageDict.BubbleOutOfRangeGap, Colors.Orange, promptX, promptY);
-                            }
-                        }
-
-                        //// 气泡检测启用时，在结果区显示检测结果、最大点间隔和阈值。
-                        //if (set.isUseBubbleDet && data != null && bResult != null)
-                        //{
-                        //    double scale = cutSet.scaleSize > 0 ? cutSet.scaleSize : 1;
-                        //    string bubbleText = $"气泡检测: {(bResult.bubbleResult ? "OK" : "NG")}  最大点间隔: {data.bubblePointDistance / scale:0.00}mm  阈值: {set.bubblePointMinDistance:0.00}mm";
-                        //    imageControl.AddTextBlock(bubbleText,
-                        //        (bResult.bubbleResult ? Colors.Green : Colors.Red), 10, 10 + 72);
-                        //}
-
+                        control.SetImageSource(ConvertMatToBitmapImage(mat));
                     }
+
+                    DrawInspectionResult(showWidth, showHeight, cutSet, set, hXLDCont10mm, hRegion, hRegionSmallestRectangle2,
+                        data, bResult, control.AddPoints,
+                        (points, color, width) => control.AddPolyline(points, color, width),
+                        (points, color, fill) => control.AddPolygon(points, color, fill ? "fill" : "margin"),
+                        (message, color, x, y) => control.AddTextBlock(message, color, x, y), offsetX, offsetY);
                 }
-                catch (Exception ex)
-                {
-                    System.Windows.Forms.MessageBox.Show(ex.ToString());
-                }
+            }
+            catch (Exception ex)
+            {
+                System.Windows.Forms.MessageBox.Show(ex.ToString());
+            }
+            finally
+            {
                 showing = false;
             }
         }
 
-        /// <summary>批量叠加基准候选点和数量图例，与灰色轮廓使用相同画布偏移，并沿用检测阶段的分类。</summary>
-        /// <param name="imageControl">接收叠加点和图例的图像控件，不允许为空。</param>
-        /// <param name="line">本帧的基准拟合快照，坐标与轮廓一致。为空或无效时跳过。</param>
-        /// <param name="offsetX">轮廓到画布的水平偏移，单位与点坐标一致。</param>
-        /// <param name="offsetY">轮廓到画布的垂直偏移，单位与点坐标一致。</param>
-        /// <remarks>在控件所属 UI 线程、底图重绘后调用。点集只读，图形随当前结果图一起清除。</remarks>
-        private static void ShowBaseLineFitPoints(ImageControl2 imageControl, BaseLineResult line, double offsetX, double offsetY)
+        /// <summary>在后台生成带检测标注的二维 PNG，使用与界面相同的叠加数据、坐标和判定颜色。</summary>
+        /// <param name="path">待创建的 PNG 文件完整路径，父目录须已创建，文件须尚不存在。</param>
+        /// <param name="cutSet">本帧所属检测段的画布尺寸和缩放配置。</param>
+        /// <param name="set">本帧实际采用的对齐后检测参数。</param>
+        /// <param name="contour">本帧轮廓点，可以为空。</param>
+        /// <param name="region">本帧胶区域点，可以为空。</param>
+        /// <param name="rectangle">本帧胶区域外接矩形点，可以为空。</param>
+        /// <param name="data">本帧只读测量数据与拟合、气泡和 ROI 诊断信息。</param>
+        /// <param name="result">本帧各项检测结果及总体判定。</param>
+        /// <exception cref="IOException">输出文件无法创建或写入。</exception>
+        /// <remarks>绘图对象在调用线程创建和使用，不访问显示控件；输入矩阵需在调用期间有效，由调用方释放。</remarks>
+        internal static void SaveNgInspectionImage(string path, CutSet cutSet, ImageSet set, Mat contour, Mat region, Mat rectangle,
+            Data data, BResult result)
+        {
+            int width = (int)(cutSet.ShowWidth * cutSet.scaleSize);
+            int height = (int)(cutSet.ShowHeight * cutSet.scaleSize);
+            var visual = new DrawingVisual();
+            var font = new Typeface("Segoe UI");
+            using (var drawing = visual.RenderOpen())
+            {
+                drawing.DrawRectangle(Brushes.Black, null, new System.Windows.Rect(0, 0, width, height));
+                DrawInspectionResult(cutSet.ShowWidth, cutSet.ShowHeight, cutSet, set, contour, region, rectangle, data, result,
+                    (points, color, size) =>
+                    {
+                        var brush = new SolidColorBrush(color);
+                        foreach (var point in points)
+                        {
+                            if (!double.IsNaN(point.X) && !double.IsNaN(point.Y) &&
+                                !double.IsInfinity(point.X) && !double.IsInfinity(point.Y))
+                                drawing.DrawEllipse(brush, null, point, size / 2, size / 2);
+                        }
+                    },
+                    (points, color, thickness) => DrawInspectionPath(drawing, points, color, thickness, false, false),
+                    (points, color, fill) => DrawInspectionPath(drawing, points, color, 2, true, fill),
+                    (message, color, x, y) => drawing.DrawText(new FormattedText(message, CultureInfo.CurrentUICulture,
+                        FlowDirection.LeftToRight, font, 12, new SolidColorBrush(color), 1), new System.Windows.Point(x, y)),
+                    0, 0);
+            }
+
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                encoder.Save(stream);
+        }
+
+        /// <summary>将界面叠加层的线条或多边形转换为离屏几何，以统一的画布坐标绘制。</summary>
+        /// <param name="drawing">当前线程已打开的离屏绘制上下文，生命周期由调用方管理。</param>
+        /// <param name="points">按描边顺序排列的画布坐标；不足两个点时不绘制。</param>
+        /// <param name="color">描边或填充颜色，可以含透明度。</param>
+        /// <param name="thickness">描边宽度，单位为画布像素；填充时忽略。</param>
+        /// <param name="closed">为 true 时闭合首尾点。</param>
+        /// <param name="fill">为 true 时填充几何区域，否则描边。</param>
+        private static void DrawInspectionPath(DrawingContext drawing, PointCollection points, Color color, int thickness, bool closed, bool fill)
+        {
+            if (points.Count < 2)
+                return;
+
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                path.BeginFigure(points[0], fill, closed);
+                for (int i = 1; i < points.Count; i++)
+                    path.LineTo(points[i], true, false);
+            }
+
+            var brush = new SolidColorBrush(color);
+            drawing.DrawGeometry(fill ? brush : null, fill ? null : new Pen(brush, thickness), geometry);
+        }
+
+        /// <summary>按本帧检测配置生成轮廓、区域、判定文字和诊断标记，由接收方把叠加项画到界面或文件。</summary>
+        /// <param name="showWidth">画布物理宽度，单位为毫米。</param>
+        /// <param name="showHeight">画布物理高度，单位为毫米。</param>
+        /// <param name="cutSet">检测段配置，用于从毫米换算到画布坐标。</param>
+        /// <param name="set">本帧对齐后的检测配置和阈值。</param>
+        /// <param name="hXLDCont10mm">本帧轮廓点，可为空。</param>
+        /// <param name="hRegion">本帧胶区域点，可为空。</param>
+        /// <param name="hRegionSmallestRectangle2">本帧胶区域外接矩形点，可为空。</param>
+        /// <param name="data">本帧只读检测数据。</param>
+        /// <param name="bResult">本帧只读判定标志。</param>
+        /// <param name="drawPoints">接收点集、颜色及点直径的绘制方法。</param>
+        /// <param name="drawLine">接收折线点集、颜色及线宽的绘制方法。</param>
+        /// <param name="drawPolygon">接收多边形点集、颜色及是否填充的绘制方法。</param>
+        /// <param name="drawText">接收文字、颜色和画布横纵坐标的绘制方法。</param>
+        /// <param name="offsetX">画布水平偏移，单位为画布像素。</param>
+        /// <param name="offsetY">画布垂直偏移，单位为画布像素。</param>
+        /// <remarks>同步调用绘制方法。输入矩阵只读并由调用方持有，不在此方法中释放。</remarks>
+        private static void DrawInspectionResult(int showWidth, int showHeight, CutSet cutSet, ImageSet set, Mat hXLDCont10mm,
+            Mat hRegion, Mat hRegionSmallestRectangle2, Data data, BResult bResult,
+            Action<IEnumerable<System.Windows.Point>, Color, double> drawPoints, Action<PointCollection, Color, int> drawLine,
+            Action<PointCollection, Color, bool> drawPolygon, Action<string, Color, int, int> drawText, double offsetX, double offsetY)
+        {
+            if (!bResult.Result && (hXLDCont10mm == null || hXLDCont10mm.Rows == 0))
+            {
+                // 提取轮廓失败时，单项判定可能仍为初始值，直接显示本帧 NG 及原因。
+                string reason = string.IsNullOrEmpty(data.glueRoiError) ? Resources.LanguageDict.StandardBlockNoOutline : data.glueRoiError;
+                drawText($"{Resources.LanguageDict.NG}  {reason}", Colors.Red, 10, 10);
+                return;
+            }
+
+            PointCollection points = new PointCollection();
+            for (int i = 0; hXLDCont10mm != null && i < hXLDCont10mm.Rows; i++)
+            {
+                System.Windows.Point point = new System.Windows.Point();
+                point.X = hXLDCont10mm.At<double>(i, 0) + offsetX;
+                point.Y = hXLDCont10mm.At<double>(i, 1) + offsetY;
+                points.Add(point);
+
+            }
+
+            drawPoints(points, Colors.Gray, 2);
+
+            if (hRegion != null && !hRegion.Empty())
+            {
+                string text1 = GetGlueWidthLabel(data.glueWidthSide) + ":" + $"{data.glueWidth:0.00}mm";
+                string text2 = _3DLaserGlueInspection.Resources.LanguageDict.GlueHeight+":" + $"{data.glueHeight:0.00}mm";
+                string text3 = _3DLaserGlueInspection.Resources.LanguageDict.Area+":" + $"{data.glueArea:0.00}mm²";
+
+                drawText(text1, (bResult.glueWidth ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
+                    (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY));
+                drawText(text2, (bResult.glueHeight ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
+                    (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 24));
+                drawText(text3, (bResult.glueArea ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
+                    (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 48));
+
+                if (set.isUseBubbleDet)
+                {
+                    double scale = cutSet.scaleSize > 0 ? cutSet.scaleSize : 1;
+                    string bubbleText = $"{Resources.LanguageDict.BubbleDetection}: {data.bubblePointDistance / scale:0.00}mm";
+                    drawText(bubbleText, (bResult.bubbleResult ? Colors.Green : Colors.Red), (int)data.column + (int)(data.glueWidth / 2 * cutSet.scaleSize + offsetX),
+                    (int)data.row + (int)(data.glueHeight / 2 * cutSet.scaleSize + offsetY + 72));
+                }
+
+                PointCollection regionPoints = new PointCollection();
+                for (int i = 0; i < hRegion.Rows; i++)
+                {
+                    System.Windows.Point point = new System.Windows.Point();
+                    point.X = hRegion.At<double>(i, 0)+ offsetX;
+                    point.Y = hRegion.At<double>(i, 1) + offsetY;
+                    regionPoints.Add(point);
+                }
+
+                drawPolygon(regionPoints, Color.FromArgb(128, 255, 0, 0), true);
+
+                if (hRegionSmallestRectangle2 != null && !hRegionSmallestRectangle2.Empty())
+                {
+                    PointCollection regionSmallestRectangle2Points = new PointCollection();
+                    for (int i = 0; i < hRegionSmallestRectangle2.Rows; i++)
+                    {
+                        regionSmallestRectangle2Points.Add(new System.Windows.Point(
+                            hRegionSmallestRectangle2.At<double>(i, 0) + offsetX,
+                            hRegionSmallestRectangle2.At<double>(i, 1) + offsetY));
+                    }
+                    drawPolygon(regionSmallestRectangle2Points, Colors.Blue, false);
+                }
+            }
+
+            if (set.isUseBaseLine)
+            {
+                // 直接使用检测阶段保存的基准线参数，不重复计算基准线。
+                double baselineOffset = set.distBaseLineThre * cutSet.scaleSize;
+                PointCollection baselinePoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
+                    showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY, 0);
+                PointCollection ignoredHeightPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
+                    showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY, baselineOffset);
+                PointCollection rangeUpperPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
+                    showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY,
+                    set.distBaseLineRangeUpper * cutSet.scaleSize);
+                PointCollection rangeLowerPoints = CreateLinePoints(data.item0, data.item1, data.item2, data.item3,
+                    showWidth * cutSet.scaleSize, showHeight * cutSet.scaleSize, offsetX, offsetY,
+                    set.distBaseLineRangeLower * cutSet.scaleSize);
+
+                // 屏蔽区间上限为红色，下限为绿色，距离与原生过滤算法一致。
+                if (rangeUpperPoints.Count >= 2)
+                {
+                    drawLine(rangeUpperPoints, Colors.Red, 2);
+                }
+                if (rangeLowerPoints.Count >= 2)
+                {
+                    drawLine(rangeLowerPoints, Colors.Green, 2);
+                }
+
+                // 基准线
+                if (baselinePoints.Count >= 2)
+                {
+                    drawLine(baselinePoints, Colors.Blue, 2);
+                }
+                // 忽略线
+                if (ignoredHeightPoints.Count >= 2)
+                {
+                    drawLine(ignoredHeightPoints, Colors.Yellow, 2);
+                }
+                ShowBaseLineFitPoints(drawPoints, drawText, data.baseLineFit, offsetX, offsetY);
+            }
+
+            // 字体结果显示最后
+
+            Vision.GetGlueWidthRange(set, data.glueWidthSide, out double widthMinimum, out double widthMaximum);
+            string textWindow1 = GetGlueWidthLabel(data.glueWidthSide) + ":" + (bResult.glueWidth ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
+                 $": {widthMinimum}~{widthMaximum}mm";
+            string textWindow2 = _3DLaserGlueInspection.Resources.LanguageDict.GlueHeight + ":" + (bResult.glueHeight ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
+                $": {set.heightMin}~{set.heightMax}mm";
+            string textWindow3 = _3DLaserGlueInspection.Resources.LanguageDict.Area + ":" + (bResult.glueArea ? Resources.LanguageDict.OK : Resources.LanguageDict.NG) + " " + _3DLaserGlueInspection.Resources.LanguageDict.DetRange +
+                $": {set.areaMin}~{set.areaMax}mm²";
+            drawText(textWindow1, (bResult.glueWidth ? Colors.Green : Colors.Red), 10, 10);
+            drawText(textWindow2, (bResult.glueHeight ? Colors.Green : Colors.Red), 10, 10 + 24);
+            drawText(textWindow3, (bResult.glueArea ? Colors.Green : Colors.Red), 10, 10 + 48);
+            if (!string.IsNullOrEmpty(data.glueRoiError))
+                drawText(data.glueRoiError, Colors.Red, 10, 10 + 96);
+
+            // 气泡检测启用时，在结果区显示检测结果、最大点间隔和阈值。
+            if (set.isUseBubbleDet)
+            {
+                double scale = cutSet.scaleSize > 0 ? cutSet.scaleSize : 1;
+                string bubbleText = $"{Resources.LanguageDict.BubbleDetection}: {(bResult.bubbleResult ? Resources.LanguageDict.OK : Resources.LanguageDict.NG)} {Resources.LanguageDict.BubbleMaximumPointSpacing}: {data.bubblePointDistance / scale:0.00}mm {Resources.LanguageDict.Threshold}: {set.bubblePointMinDistance:0.00}mm";
+                drawText(bubbleText,
+                    (bResult.bubbleResult ? Colors.Green : Colors.Red), 10, 10 + 72);
+                // 气泡检测 NG 时，连接检测出的超限间隔两个点并显示提示。
+                if (!bResult.bubbleResult && data.bubbleGapPointValid)
+                {
+                    PointCollection bubbleGapPoints = new PointCollection();
+                    bubbleGapPoints.Add(new System.Windows.Point(data.bubbleGapStartX + offsetX, data.bubbleGapStartY + offsetY));
+                    bubbleGapPoints.Add(new System.Windows.Point(data.bubbleGapEndX + offsetX, data.bubbleGapEndY + offsetY));
+                    drawLine(bubbleGapPoints, Colors.Orange, 3);
+                    int promptX = (int)((data.bubbleGapStartX + data.bubbleGapEndX) / 2 + offsetX);
+                    int promptY = (int)((data.bubbleGapStartY + data.bubbleGapEndY) / 2 + offsetY);
+                    drawText(Resources.LanguageDict.BubbleOutOfRangeGap, Colors.Orange, promptX, promptY);
+                }
+            }
+        }
+
+        /// <summary>使用与轮廓一致的偏移叠加基准拟合点、剔除点及数量图例。</summary>
+        /// <param name="drawPoints">接收点集、颜色及点直径的绘制方法。</param>
+        /// <param name="drawText">接收文字、颜色及坐标的绘制方法。</param>
+        /// <param name="line">检测阶段的基准线拟合快照，未获得有效拟合时可为空。</param>
+        /// <param name="offsetX">轮廓到画布的水平偏移，单位为画布像素。</param>
+        /// <param name="offsetY">轮廓到画布的垂直偏移，单位为画布像素。</param>
+        private static void ShowBaseLineFitPoints(Action<IEnumerable<System.Windows.Point>, Color, double> drawPoints,
+            Action<string, Color, int, int> drawText, BaseLineResult line, double offsetX, double offsetY)
         {
             if (line == null || !line.IsValid || (line.InlierPoints.Length == 0 && line.RejectedPoints.Length == 0))
                 return;
 
-            // 拟合点可能与基准线或屏蔽线重合，增大点的直径以便在线条两侧仍能辨认。
-            imageControl.AddPoints(line.InlierPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
+            // 基准标记增大直径，在线条两侧仍可辨认。
+            drawPoints(line.InlierPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
                 Colors.Cyan, 6);
-            imageControl.AddPoints(line.RejectedPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
+            drawPoints(line.RejectedPoints.Select(point => new System.Windows.Point(point.X + offsetX, point.Y + offsetY)),
                 Colors.Orange, 7);
-            imageControl.AddTextBlock($"拟合点（青色）：{line.InlierPoints.Length}", Colors.Cyan, 10, 130);
-            imageControl.AddTextBlock($"剔除点（橙色）：{line.RejectedPoints.Length}", Colors.Orange, 10, 154);
+            drawText($"拟合点（青色）：{line.InlierPoints.Length}", Colors.Cyan, 10, 130);
+            drawText($"剔除点（橙色）：{line.RejectedPoints.Length}", Colors.Orange, 10, 154);
         }
 
         /// <summary>

@@ -2564,6 +2564,11 @@ namespace _3DLaserGlueInspection.Resources {
         }
         
         /// <summary>
+        ///   获取主窗口 NG 检测图片页签标题。
+        /// </summary>
+        public static string NgPictureList => ResourceManager.GetString("NgPictureList", resourceCulture);
+
+        /// <summary>
         ///   查找类似 图片设置 的本地化字符串。
         /// </summary>
         public static string PictureSet {

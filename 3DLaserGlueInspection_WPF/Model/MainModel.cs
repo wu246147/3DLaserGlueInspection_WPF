@@ -86,6 +86,98 @@ namespace _3DLaserGlueInspection
     }
  
 
+    /// <summary>
+    /// 当前一轮检测中一张 NG 图片的定位记录，用于界面回看和后台归档。
+    /// 相机、分段与采集时间键共同定位检测数据，段内序号与现有图片列表一致。
+    /// </summary>
+    /// <remarks>构造后只读，可跨线程传递。记录不持有图像或非托管资源。</remarks>
+    public sealed class NgImageResultRecord
+    {
+        /// <summary>本帧所属的相机键，例如 Cam1。</summary>
+        public string CameraKey { get; }
+
+        /// <summary>从零开始的检测段索引。</summary>
+        public int SegmentIndex { get; }
+
+        /// <summary>从零开始的段内采集帧索引。</summary>
+        public int ImageIndex { get; }
+
+        /// <summary>本帧在该相机及分段图像集合中的采集时间键。</summary>
+        internal long ImageKey { get; }
+
+        /// <summary>记录已经判定为 NG 的一帧，供列表和存图使用相同的帧标识。</summary>
+        /// <param name="cameraKey">检测配置中的非空相机键，例如 Cam1。</param>
+        /// <param name="segmentIndex">本帧所在的检测段索引，从零开始。</param>
+        /// <param name="imageIndex">本帧在该段的采集顺序索引，从零开始。</param>
+        /// <param name="imageKey">该相机和分段用于索引本帧结果的采集时间键。</param>
+        internal NgImageResultRecord(string cameraKey, int segmentIndex, int imageIndex, long imageKey)
+        {
+            CameraKey = cameraKey;
+            SegmentIndex = segmentIndex;
+            ImageIndex = imageIndex;
+            ImageKey = imageKey;
+        }
+    }
+
+    /// <summary>
+    /// 表示 NG 图片列表中的一个采集位置。相同检测段和段内帧号的各相机共用一行，
+    /// 各列只保存本相机实际判为 NG 的帧，未收到 NG 结果的列保持空白。
+    /// </summary>
+    /// <remarks>由界面线程创建和更新。行只保存帧标识，不持有图像资源。</remarks>
+    public sealed class NgImageResultRow : NotifyBase
+    {
+        /// <summary>按 Cam1 到 Cam4 顺序存放本行各相机的 NG 帧，空引用表示该相机在此位置没有 NG 结果。</summary>
+        private readonly NgImageResultRecord[] frames = new NgImageResultRecord[4];
+
+        /// <summary>所有非空列共用的段号与帧号文本，与普通图片列表格式相同。</summary>
+        private readonly string frameNumber;
+
+        /// <summary>本行所属检测段的零基索引。</summary>
+        internal int SegmentIndex { get; }
+
+        /// <summary>本行在检测段内的零基采集帧索引。</summary>
+        internal int ImageIndex { get; }
+
+        /// <summary>相机 1 的 NG 编号；无 NG 时为空。</summary>
+        public string Cam1 => frames[0] != null ? frameNumber : null;
+
+        /// <summary>相机 2 的 NG 编号；无 NG 时为空。</summary>
+        public string Cam2 => frames[1] != null ? frameNumber : null;
+
+        /// <summary>相机 3 的 NG 编号；无 NG 时为空。</summary>
+        public string Cam3 => frames[2] != null ? frameNumber : null;
+
+        /// <summary>相机 4 的 NG 编号；无 NG 时为空。</summary>
+        public string Cam4 => frames[3] != null ? frameNumber : null;
+
+        /// <summary>创建一个采集位置的空行并生成统一的编号文本，后续由各相机的 NG 结果填充。</summary>
+        /// <param name="segmentIndex">本行对应的检测段索引，从零开始。</param>
+        /// <param name="imageIndex">该检测段内的采集帧索引，从零开始。</param>
+        internal NgImageResultRow(int segmentIndex, int imageIndex)
+        {
+            SegmentIndex = segmentIndex;
+            ImageIndex = imageIndex;
+            frameNumber = $"{segmentIndex}:{imageIndex}";
+        }
+
+        /// <summary>保存一台相机在此位置的 NG 帧标识，通知界面更新对应列。</summary>
+        /// <param name="frame">与本行检测段和帧号一致的结果，所属相机须为 Cam1 至 Cam4。</param>
+        /// <remarks>仅由界面线程调用；同一相机重复报告时更新该列的帧标识。</remarks>
+        internal void SetFrame(NgImageResultRecord frame)
+        {
+            frames[frame.CameraKey[3] - '1'] = frame;
+            DoNotify(frame.CameraKey);
+        }
+
+        /// <summary>取得选中相机列的帧标识，用于定位该相机的实际检测结果。</summary>
+        /// <param name="cameraIndex">相机的零基索引，0 至 3 分别对应 Cam1 至 Cam4。</param>
+        /// <returns>有 NG 结果时返回该相机帧；列为空或索引超出范围时返回空引用。</returns>
+        internal NgImageResultRecord GetFrame(int cameraIndex)
+        {
+            return cameraIndex >= 0 && cameraIndex < frames.Length ? frames[cameraIndex] : null;
+        }
+    }
+
     public class CarResultRecord : NotifyBase
     {
         public string CarDetTime { get; set; }
@@ -201,6 +293,45 @@ namespace _3DLaserGlueInspection
         public string buttonRunTagControl { get { return buttonRunTag; } set { buttonRunTag = value; this.DoNotify(); } }
 
         public ObservableCollection<ImageResultRecord> ImageResultRecords { get { return _imageResultRecords; } set { _imageResultRecords = value; this.DoNotify(); } }
+
+        /// <summary>本轮 NG 结果行，按检测段和段内帧号升序排列，由界面线程更新和清空。</summary>
+        public ObservableCollection<NgImageResultRow> NgImageResultRecords { get; } = new ObservableCollection<NgImageResultRow>();
+
+        /// <summary>
+        /// 按检测段和帧号二分定位 NG 行。多个相机对同一位置的结果合并到同一行，
+        /// 相机结果到达顺序不同时仍按采集编号排列。
+        /// </summary>
+        /// <param name="frame">已判为 NG 的单帧记录，相机为 Cam1 至 Cam4，段号和帧号均从零开始。</param>
+        /// <remarks>仅由界面线程调用。加入新位置时插入一行，已有位置只通知对应相机列。</remarks>
+        internal void AddNgImageResult(NgImageResultRecord frame)
+        {
+            int lower = 0;
+            int upper = NgImageResultRecords.Count;
+            while (lower < upper)
+            {
+                int middle = lower + (upper - lower) / 2;
+                var candidate = NgImageResultRecords[middle];
+                if (candidate.SegmentIndex < frame.SegmentIndex
+                    || (candidate.SegmentIndex == frame.SegmentIndex && candidate.ImageIndex < frame.ImageIndex))
+                    lower = middle + 1;
+                else
+                    upper = middle;
+            }
+
+            if (lower < NgImageResultRecords.Count)
+            {
+                var existing = NgImageResultRecords[lower];
+                if (existing.SegmentIndex == frame.SegmentIndex && existing.ImageIndex == frame.ImageIndex)
+                {
+                    existing.SetFrame(frame);
+                    return;
+                }
+            }
+
+            var row = new NgImageResultRow(frame.SegmentIndex, frame.ImageIndex);
+            row.SetFrame(frame);
+            NgImageResultRecords.Insert(lower, row);
+        }
 
         public string productIDControl { get { return productID; } set { productID = value; this.DoNotify(); } }
         public string nameControl { get { return name; } set { name = value; this.DoNotify(); } }

@@ -159,11 +159,10 @@ namespace _3DLaserGlueInspection
             model.RefreshOFFEvent += _3DShowControl.RefreshOFF;
             model.RefreshOnEvent += _3DShowControl.RefreshOn;
 
-            // 订阅 model 中相机数量变化事件，用于调整 _2DResultDataGrid 列显示
+            // 两个图片页签使用相同的相机列数量。
             model.CamCountChanged += (count) =>
             {
-                // 确保在 UI 线程执行
-                Dispatcher.Invoke(() => Adjust2DResultDataGridColumns(count));
+                Dispatcher.Invoke(() => AdjustImageResultColumns(count));
             };
 
             imageCleanupService = new ImageCleanupService(GetImageCleanupConfigFiles, WriteImageCleanupLog,
@@ -233,30 +232,32 @@ namespace _3DLaserGlueInspection
 
         }
 
-        // 根据相机数量调整 _2DResultDataGrid 的列显示和宽度
-        private void Adjust2DResultDataGridColumns(int camCount)
+        /// <summary>按当前产品的相机数量调整图片列表和 NG 列表的列可见性，显示列等宽分配空间。</summary>
+        /// <param name="camCount">当前相机配置数量；显示数量沿用原列表规则，限制在 1 至预定义列数之间。</param>
+        /// <remarks>由界面线程调用。表格未完成初始化时跳过该表格。</remarks>
+        private void AdjustImageResultColumns(int camCount)
         {
             try
             {
-                if (_2DResultDataGrid == null || _2DResultDataGrid.Columns == null) return;
-
-                camCount = Math.Max(1, Math.Min(camCount, _2DResultDataGrid.Columns.Count));
-
-                for (int i = 0; i < _2DResultDataGrid.Columns.Count; i++)
+                foreach (var grid in new[] { _2DResultDataGrid, ngResultDataGrid })
                 {
-                    var col = _2DResultDataGrid.Columns[i];
-                    if (i < camCount)
+                    if (grid == null)
+                        continue;
+
+                    int visibleCount = Math.Max(1, Math.Min(camCount, grid.Columns.Count));
+                    for (int i = 0; i < grid.Columns.Count; i++)
                     {
-                        col.Visibility = Visibility.Visible;
-                        col.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
-                    }
-                    else
-                    {
-                        col.Visibility = Visibility.Collapsed;
+                        var column = grid.Columns[i];
+                        column.Visibility = i < visibleCount ? Visibility.Visible : Visibility.Collapsed;
+                        if (i < visibleCount)
+                            column.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"调整图片列表相机列失败：{ex}");
+            }
         }
 
         private void min_Btn_Click(object sender, RoutedEventArgs e)
@@ -599,114 +600,139 @@ namespace _3DLaserGlueInspection
 
         }
 
+        /// <summary>切换到产品页签时显示三维结果，切回 NG 页签时恢复选中帧的二维结果。</summary>
+        /// <param name="sender">主窗口结果页签控件。</param>
+        /// <param name="e">选择变更事件，使用事件源过滤内部表格传来的选择变更。</param>
+        /// <remarks>仅在界面线程处理；控件初始化时页签引用可能尚未就绪。</remarks>
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (resultTabControl.SelectedIndex == 0)
-            {
-                //Show2DWindow();
-            }
-            else
-            {
+            if (!ReferenceEquals(e.OriginalSource, resultTabControl))
+                return;
+
+            if (productResultTab?.IsSelected == true)
                 Show3DWindow();
-            }
+            else if (ngResultTab?.IsSelected == true)
+                ShowSelectedNgImage();
         }
 
-        /// <summary>按结果列表选择定位相机和采集帧，用本次对齐后的参数绘制轮廓、测量结果和基准拟合点。</summary>
-        /// <param name="sender">触发选择变更的控件，本方法通过窗口字段读取当前选择。</param>
-        /// <param name="e">当前选择变更事件，不修改事件状态。</param>
-        /// <remarks>在窗口 UI 线程调用。轮廓和区域矩阵由检测模型持有；显示过程中只读取，绘制失败时报告原异常。</remarks>
+        /// <summary>从原图片列表选中的单元格解析相机、检测段和段内帧号，显示相应的二维检测结果。</summary>
+        /// <param name="sender">原图片结果表格。</param>
+        /// <param name="e">单元格选择变更事件；空位置没有可回看的帧。</param>
+        /// <remarks>仅在界面线程调用。</remarks>
         private void _2DResultDataGrid_SelectedCellsChanged(object sender, SelectedCellsChangedEventArgs e)
+        {
+            Show2DWindow();
+            if (e.AddedCells.Count == 0 || !(e.AddedCells[0].Item is ImageResultRecord row))
+                return;
+
+            int cameraIndex = e.AddedCells[0].Column.DisplayIndex;
+            string frameNumber;
+            switch (cameraIndex)
+            {
+                case 0: frameNumber = row.Cam1; break;
+                case 1: frameNumber = row.Cam2; break;
+                case 2: frameNumber = row.Cam3; break;
+                case 3: frameNumber = row.Cam4; break;
+                default: return;
+            }
+
+            var indices = frameNumber?.Split(':');
+            if (indices?.Length == 2 && int.TryParse(indices[0], out int segmentIndex)
+                && int.TryParse(indices[1], out int imageIndex))
+                ShowInspectionFrame(cameraIndex, segmentIndex, imageIndex);
+        }
+
+        /// <summary>当 NG 列表选中单元格变化时，尝试查看该相机单元格的二维检测结果。</summary>
+        /// <param name="sender">NG 检测图片表格。</param>
+        /// <param name="e">单元格选择变更事件；移除选择时无需更新结果视图。</param>
+        /// <remarks>仅在界面线程调用。</remarks>
+        private void NgResultDataGrid_SelectedCellsChanged(object sender, SelectedCellsChangedEventArgs e)
+        {
+            if (e.AddedCells.Count > 0)
+                ShowSelectedNgImage();
+        }
+
+        /// <summary>从 NG 列表当前选中的相机列和行定位二维检测帧，空白格不触发结果切换。</summary>
+        /// <remarks>由界面线程在选中单元格或切回 NG 页签时调用，按照列的定义顺序识别相机。</remarks>
+        private void ShowSelectedNgImage()
+        {
+            if (ngResultDataGrid == null || ngResultDataGrid.SelectedCells.Count == 0)
+                return;
+
+            var cell = ngResultDataGrid.SelectedCells[0];
+            int cameraIndex = ngResultDataGrid.Columns.IndexOf(cell.Column);
+            if (!(cell.Item is NgImageResultRow row) || !(row.GetFrame(cameraIndex) is NgImageResultRecord frame))
+                return;
+
+            Show2DWindow();
+            ShowInspectionFrame(cameraIndex, frame.SegmentIndex, frame.ImageIndex, frame.ImageKey);
+        }
+
+        /// <summary>定位本轮检测帧并按对齐后的参数绘制二维结果和检测位置。</summary>
+        /// <param name="cameraIndex">相机索引，范围为 0 到 3，分别对应 Cam1 到 Cam4。</param>
+        /// <param name="segmentIndex">当前产品从零开始的检测段索引。</param>
+        /// <param name="imageIndex">该检测段从零开始的采集帧索引。</param>
+        /// <param name="ngImageKey">从 NG 列表回看时提供的采集时间键，用于核对帧及显示无轮廓的判定；普通列表传空。</param>
+        /// <remarks>仅在 UI 线程读取模型持有的结果，不释放轮廓及区域矩阵。绘制失败时提示异常详情。</remarks>
+        private void ShowInspectionFrame(int cameraIndex, int segmentIndex, int imageIndex, long? ngImageKey = null)
         {
             try
             {
-                Show2DWindow();
-                var _cells = _2DResultDataGrid.SelectedCells;
-                if (_cells.Any())
+                string cameraKey = $"Cam{cameraIndex + 1}";
+                if (model == null || !model.ImageKeys.TryGetValue(cameraKey, out var segments)
+                    || segmentIndex < 0 || segmentIndex >= segments.Count)
+                    return;
+
+                var frames = segments[segmentIndex];
+                if (imageIndex < 0 || imageIndex >= frames.Count)
+                    return;
+
+                long imageKey = frames[imageIndex];
+                if (ngImageKey.HasValue && ngImageKey.Value != imageKey)
+                    return;
+
+                model.outLineDict[cameraKey][segmentIndex].TryGetValue(imageKey, out Mat contour);
+                if (contour == null && !ngImageKey.HasValue)
                 {
-                    Dictionary<int, string> CamKeyDict = new Dictionary<int, string> {
-                        {0, "Cam1" } ,
-                        {1, "Cam2" } ,
-                        {2, "Cam3" } ,
-                        {3, "Cam4" } 
-                    };
-                    int rowIndex = _2DResultDataGrid.Items.IndexOf(_cells.First().Item);
-                    int columnIndex = _cells.First().Column.DisplayIndex;
-
-                    string camKey = CamKeyDict[columnIndex];
-                    string[] strings =new string[0];
-                    switch (columnIndex)
-                    {
-                        case 0:
-                            strings = model.mainModel.ImageResultRecords[rowIndex].Cam1.Split(':');
-                            break;
-                        case 1:
-                            strings = model.mainModel.ImageResultRecords[rowIndex].Cam2.Split(':');
-                            break;
-                        case 2:
-                            strings = model.mainModel.ImageResultRecords[rowIndex].Cam3.Split(':');
-                            break;
-                        case 3:
-                            strings = model.mainModel.ImageResultRecords[rowIndex].Cam4.Split(':');
-                            break;
-                        default:
-                            break;
-                    }
-
-                    if (strings.Length > 1)
-                    {
-                        if (int.TryParse(strings[0], out int segmentIndex) 
-                            && int.TryParse(strings[1], out int segmentSubIndex))
-                        {
-                            
-
-
-                            if (model.outLineDict.ContainsKey(camKey) && 
-                                model.outLineDict[camKey].Count > segmentIndex &&
-                                model.outLineDict[camKey][segmentIndex].ContainsKey(model.ImageKeys[camKey][segmentIndex][segmentSubIndex]))
-                            {
-                                var cutSet = model.sets[model.car.Name].CutSets[segmentIndex];
-                                long imageKey = model.ImageKeys[camKey][segmentIndex][segmentSubIndex];
-                                Mat contour = model.outLineDict[camKey][segmentIndex][imageKey];
-                                int width = (int)model.displaySize[camKey][segmentIndex].Width;
-                                int height = (int)model.displaySize[camKey][segmentIndex].Height;
-                                var imageSets = cutSet.imageSet[columnIndex];
-                                int parameterId = model.GetRuntimeParameterId(camKey, segmentIndex, segmentSubIndex,
-                                    Math.Min(cutSet.ImageNum, imageSets.Count));
-
-                                model.glueRegionDict[camKey][segmentIndex].TryGetValue(imageKey, out Mat region);
-                                model.glueSmallRectRegionDict[camKey][segmentIndex].TryGetValue(imageKey, out Mat rectangle);
-                                // 没有胶区域时仍可能有有效的基准拟合结果，按同一帧数据绘制。
-                                if (parameterId >= 0
-                                    && model.glueDataDict[camKey][segmentIndex].TryGetValue(imageKey, out Data data)
-                                    && (region != null || data.baseLineFit?.IsValid == true)
-                                    && model.glueResultDict[camKey][segmentIndex].TryGetValue(imageKey, out BResult bResult))
-                                {
-                                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, imageSets[parameterId], contour,
-                                        region, rectangle, data, bResult, ref hWindowControl, ref showing, ref olockShow);
-                                }
-                                else
-                                {
-                                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, contour,
-                                        ref hWindowControl, ref showing, ref olockShow);
-                                }
-
-                                // 显示2d图像位置
-                                {
-                                    hWindowModel.RemoveChildren(model.showCheckPoint);
-                                    if (model.glue2DCheckPoint[camKey][segmentIndex].TryGetValue(imageKey, out System.Windows.Point point))
-                                        model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
-                                }
-
-                                return;
-                            }
-                            hWindowControl.SetImageSource(null);
-                        }
-                    }
+                    hWindowControl.SetImageSource(null);
+                    return;
                 }
 
+                var cutSet = model.sets[model.car.Name].CutSets[segmentIndex];
+                var imageSets = cutSet.imageSet[cameraIndex];
+                int parameterId = model.GetRuntimeParameterId(cameraKey, segmentIndex, imageIndex,
+                    Math.Min(cutSet.ImageNum, imageSets.Count));
+
+                var size = model.displaySize[cameraKey][segmentIndex];
+                int width = (int)size.Width;
+                int height = (int)size.Height;
+                model.glueRegionDict[cameraKey][segmentIndex].TryGetValue(imageKey, out Mat region);
+                model.glueSmallRectRegionDict[cameraKey][segmentIndex].TryGetValue(imageKey, out Mat rectangle);
+                if (parameterId >= 0
+                    && model.glueDataDict[cameraKey][segmentIndex].TryGetValue(imageKey, out Data data)
+                    && (ngImageKey.HasValue || region != null || data.baseLineFit?.IsValid == true)
+                    && model.glueResultDict[cameraKey][segmentIndex].TryGetValue(imageKey, out BResult result))
+                {
+                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, imageSets[parameterId], contour,
+                        region, rectangle, data, result, ref hWindowControl, ref showing, ref olockShow);
+                }
+                else if (contour != null)
+                {
+                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, contour,
+                        ref hWindowControl, ref showing, ref olockShow);
+                }
+                else
+                {
+                    hWindowControl.SetImageSource(null);
+                    return;
+                }
+
+                hWindowModel.RemoveChildren(model.showCheckPoint);
+                if (model.glue2DCheckPoint[cameraKey][segmentIndex].TryGetValue(imageKey, out System.Windows.Point point))
+                    model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
             }
-            catch (Exception ex) 
-            { 
+            catch (Exception ex)
+            {
                 System.Windows.Forms.MessageBox.Show(ex.ToString());
             }
         }

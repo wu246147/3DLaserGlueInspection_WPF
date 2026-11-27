@@ -79,7 +79,7 @@
                     Background="#FF242B35"
                     BorderBrush="{x:Null}"
                     Content="{x:Static resx:LanguageDict.log}" 
-                    ContentStringFormat="{}   {0} 1.10.3 "
+                    ContentStringFormat="{}   {0} 1.10.4 "
                     FontSize="22"
                     Foreground="#FF1679D0" />
 
@@ -734,6 +734,7 @@ Converter={StaticResource ResultColor}}" />
                     FontSize="14"
                     Foreground="White"
                     Header="{x:Static resx:LanguageDict.ProductList}"
+                    x:Name="productResultTab"
                     Template="{StaticResource TabItemTemplate}">
                     <Grid Background="#FF2A3440">
                         <DataGrid
@@ -782,6 +783,51 @@ Converter={StaticResource ResultColor}}" />
                                     Foreground="White"
                                     Header="{x:Static resx:LanguageDict.Result}" />
 
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+                <TabItem
+                    Background="#FF2A3440"
+                    FontSize="14"
+                    Foreground="White"
+                    Header="{x:Static resx:LanguageDict.NgPictureList}"
+                    x:Name="ngResultTab"
+                    Template="{StaticResource TabItemTemplate}">
+                    <Grid Background="#FF2A3440">
+                        <DataGrid
+                            x:Name="ngResultDataGrid"
+                            AlternationCount="2"
+                            AutoGenerateColumns="False"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CanUserAddRows="False"
+                            CanUserSortColumns="False"
+                            ColumnHeaderStyle="{StaticResource DataGridColumnHeaderStyle}"
+                            GridLinesVisibility="None"
+                            HeadersVisibility="Column"
+                            HorizontalScrollBarVisibility="Hidden"
+                            IsReadOnly="True"
+                            ItemsSource="{Binding NgImageResultRecords}"
+                            RowStyle="{StaticResource LogDataGridRowStyle}"
+                            SelectedCellsChanged="NgResultDataGrid_SelectedCellsChanged"
+                            SelectionMode="Single"
+                            SelectionUnit="Cell"
+                            VerticalScrollBarVisibility="Auto">
+                            <DataGrid.CellStyle>
+                                <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                    <Setter Property="Foreground" Value="Red" />
+                                </Style>
+                            </DataGrid.CellStyle>
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Width="*" Binding="{Binding Cam1}"
+                                    Header="{x:Static resx:LanguageDict.Cam1}" HeaderStringFormat="{}{0} 1" />
+                                <DataGridTextColumn Width="*" Binding="{Binding Cam2}"
+                                    Header="{x:Static resx:LanguageDict.Cam1}" HeaderStringFormat="{}{0} 2" />
+                                <DataGridTextColumn Width="*" Binding="{Binding Cam3}"
+                                    Header="{x:Static resx:LanguageDict.Cam1}" HeaderStringFormat="{}{0} 3" />
+                                <DataGridTextColumn Width="*" Binding="{Binding Cam4}"
+                                    Header="{x:Static resx:LanguageDict.Cam1}" HeaderStringFormat="{}{0} 4" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </Grid>

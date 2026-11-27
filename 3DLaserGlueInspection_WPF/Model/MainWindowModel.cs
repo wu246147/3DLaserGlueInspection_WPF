@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -35,6 +36,7 @@ using System.Xml.Linq;
 using System.Xml.Serialization;
 using TCPIP;
 using Wpf_Replace_halcon;
+using InspectionImages = System.Collections.Generic.Dictionary<string, _3DLaserGlueInspection.SynchronizedList<System.Collections.Generic.Dictionary<long, OpenCvSharp.Mat>>>;
 
 namespace _3DLaserGlueInspection
 {
@@ -236,7 +238,16 @@ namespace _3DLaserGlueInspection
         Task taskRobot = null;
 
         public Dictionary<string, SynchronizedList<SynchronizedList<long>>> ImageKeys = new Dictionary<string, SynchronizedList<SynchronizedList<long>>>();//指示拍照位置
-        Dictionary<string, SynchronizedList<Dictionary<long, Mat>>> Images = new Dictionary<string, SynchronizedList<Dictionary<long, Mat>>>();//相机-分段-时间-图片
+        /// <summary>检测主线程持有的原图，依次按相机、分段和时间键索引；入队时将整批移交并换用空集合。</summary>
+        private InspectionImages Images = new InspectionImages();
+        /// <summary>保护待存批次、后台任务和移交操作；编码、文件写入和日志在锁外完成。</summary>
+        private readonly object imageSaveLock = new object();
+        /// <summary>按检测完成顺序保存的产品批次；每个批次独占其图像与位姿集合。</summary>
+        private readonly Queue<InspectionImageSaveBatch> imageSaveQueue = new Queue<InspectionImageSaveBatch>();
+        /// <summary>各相机并发提交的本轮 NG 帧定位，开始下一轮时更换实例并清空界面列表。</summary>
+        private ConcurrentQueue<NgImageResultRecord> currentNgImages = new ConcurrentQueue<NgImageResultRecord>();
+        /// <summary>当前唯一的队列处理任务；队列排空且处理完毕时在锁内置空。</summary>
+        private Task imageSaveWorker;
         SynchronizedList<int> dataGridViewImageListRowsStartPoint = new SynchronizedList<int>();
         Dictionary<string, SynchronizedList<Dictionary<long, Wpf_Replace_halcon.PoseParameters>>> Robot3DPose = new Dictionary<string, SynchronizedList<Dictionary<long, Wpf_Replace_halcon.PoseParameters>>>();//相机-分段-时间-机器位姿
 
@@ -318,7 +329,7 @@ namespace _3DLaserGlueInspection
         /// </summary>
         /// <remarks>
         /// 由主窗口创建的独立线程调用，同一实例不可重入；通过 stop 请求结束，设备和当前检测状态在整个任务期间由本流程管理。
-        /// 存图交给后台线程并行执行，本线程等待图片和位姿文件全部保存结束后才继续，避免下一轮清理正在使用的图像。
+        /// 检测循环将原图和位姿整批移交给后台队列后继续；仅退出检测主流程时等待待存批次结束，再通知窗口运行结束。
         /// 检测异常按现有逻辑写入日志；清理或通知中的异常仍可能向调用线程传播，RunFinished 不代表所有设备均已成功关闭。
         /// </remarks>
         public void MainRun()
@@ -756,6 +767,8 @@ namespace _3DLaserGlueInspection
 
 
                         bool bTriggering = true;
+                        // 停止采集后封住真实相机回调的写入入口，再允许当前批次进入保存队列。
+                        var captureGate = new object();
                         //int 起点 = dataGridViewImageList.Rows.Count;
                         int startPoint = mainModel.ImageResultRecords.Count;
                         dataGridViewImageListRowsStartPoint.Add(startPoint);
@@ -838,9 +851,10 @@ namespace _3DLaserGlueInspection
                                         bool flag = cam.KeepShot(new Action<Mat>(image =>
                                         {
                                             long key = watch.ElapsedTicks;
+                                            lock (captureGate)
                                             {
                                                 // 已定义起点时按原有段结束信号停止采集，避免前置帧占满参数数量后截掉尾部。
-                                                if (alignCapture || dictImageKey.Count < set.CutSets[segmentIndex].ImageNum)
+                                                if (bTriggering && (alignCapture || dictImageKey.Count < set.CutSets[segmentIndex].ImageNum))
                                                 {
                                                     //先更新界面，要不容易出现更新慢而结果显示出问题
                                                     var dictImageKeyCount = dictImageKey.Count + 1;
@@ -930,7 +944,7 @@ namespace _3DLaserGlueInspection
                                                 }
                                                 else
                                                 {
-                                                    // 已达到当前段的采集数量，当前帧不再入队。
+                                                    // 采集已结束或达到本段帧数上限，释放未进入检测集合的图像。
                                                     image?.Dispose();
                                                 }
                                             }
@@ -1194,7 +1208,11 @@ namespace _3DLaserGlueInspection
                             }
 
                         }
-                        bTriggering = false;
+                        lock (captureGate)
+                        {
+                            // 等已进入的回调完成，使检测任务和后续保存看到稳定的分段数据。
+                            bTriggering = false;
+                        }
 
                         ////关闭拍照中信号
                         //if (!Write(DO.Triggering, false)) return;
@@ -1405,14 +1423,11 @@ namespace _3DLaserGlueInspection
                     {
                         if ((partResult && set.OtherSet.SaveOKImage) || (!partResult && set.OtherSet.SaveNGImage))
                         {
-                            ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.StartSavingImages);
                             try
                             {
                                 string OKNG = partResult ? "OK" : "NG";
                                 string basePath = $"{set.OtherSet.SaveImagePath}\\{car.Name}\\{dateTime:yyyy-MM-dd}\\{dateTime:yyyy-MM-dd HH_mm_ss} {inVIN} {OKNG}";
-                                // 此处是检测主线程；后台任务不访问 UI，等待结束后才允许数据库保存和下一轮检测。
-                                SaveInspectionImagesAsync(basePath, currentCameraIsSevenAxis).GetAwaiter().GetResult();
-                                ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.ImageStorageCompleted);
+                                EnqueueInspectionImageSave(basePath, inVIN, currentCameraIsSevenAxis);
                             }
                             catch (Exception ex)
                             {
@@ -1422,7 +1437,7 @@ namespace _3DLaserGlueInspection
                     }
 
                     //保存数据库
-                    //if (!simulation)
+                    if (!simulation)
                     {
                         try
                         {
@@ -1618,18 +1633,26 @@ namespace _3DLaserGlueInspection
                 {
                     try
                     {
-                        mainModel.buttonRunContentControl = _3DLaserGlueInspection.Resources.LanguageDict.Start;
-                        mainModel.buttonRunTagControl = "\uE658";
-                        mainModel.softwareRunLabelColorControl = labelColorEnum["red"];
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine("恢复运行显示失败：" + ex);
+                        // 检测线程退出前已停止提交；设备先关闭，后台只处理已经独立移交的批次。
+                        WaitForInspectionImageSavesAsync().GetAwaiter().GetResult();
                     }
                     finally
                     {
-                        // 即使清理或显示恢复异常，也必须让窗口收到运行结束通知。
-                        RunFinished?.Invoke();
+                        try
+                        {
+                            mainModel.buttonRunContentControl = _3DLaserGlueInspection.Resources.LanguageDict.Start;
+                            mainModel.buttonRunTagControl = "\uE658";
+                            mainModel.softwareRunLabelColorControl = labelColorEnum["red"];
+                        }
+                        catch (Exception ex)
+                        {
+                            System.Diagnostics.Debug.WriteLine("恢复运行显示失败：" + ex);
+                        }
+                        finally
+                        {
+                            // 即使清理或显示恢复异常，也必须让窗口收到运行结束通知。
+                            RunFinished?.Invoke();
+                        }
                     }
                 }
             }
@@ -2182,6 +2205,7 @@ namespace _3DLaserGlueInspection
             ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.RobotAttitudeAcquisitionTaskHasBeenInitiatedAndCompleted);
 
             bool bTaskRun = true;
+            var runNgImages = currentNgImages;
             //启动图像处理任务
             foreach (var item in camParam)
             {
@@ -2847,7 +2871,11 @@ namespace _3DLaserGlueInspection
                                                 dictData.Add(imageKey, resultData);
                                             }
 
-                                            // 结果显示
+                                            if (imageSet.轮廓检测 && imageSet._3DGlueDet && !bResult.Result)
+                                            {
+                                                RegisterNgImage(runNgImages,
+                                                    new NgImageResultRecord(item.Key, segmentIndex, indexImage, imageKey));
+                                            }
 
 
                                         }
@@ -3227,86 +3255,386 @@ namespace _3DLaserGlueInspection
         }
 
       
-        /// <summary>
-        /// 在后台保存本轮检测原图和机器人位姿，保持原有目录、PNG 编码参数及三份位姿文件格式。
-        /// 先创建非空相机分段目录并收集文件路径与 Mat 引用，再以最多四路并发编码写盘，全部成功后串行保存位姿。
-        /// </summary>
-        /// <param name="basePath">本轮检测的输出根目录，不允许为空或非法路径；不存在时创建，已有同名文件按原逻辑覆盖。</param>
-        /// <param name="currentCameraIsSevenAxis">本轮相机是否使用七轴标定；为 true 时在位姿 XML 的 PoseType 前保存 R7，否则保持六轴格式。</param>
-        /// <returns>表示整个保存过程的任务；成功表示所有图片及位姿文件均已写完并关闭，失败通过任务向等待方传播异常。</returns>
-        /// <remarks>
-        /// 仅在采集和图像处理任务结束后调用，同一实例不可并发保存；调用方必须等待任务结束才能清空集合、修改位姿或释放 Mat。
-        /// 仅复制路径和图像引用，不克隆或释放原图，图像所有权仍由检测主流程持有；后台任务不调用 UI 或日志。
-        /// 并发上限同时受逻辑处理器数量限制，避免大量任务争用磁盘；即使某张失败，也会等待已经启动的写入结束才返回失败。
-        /// 失败时可能留下已保存的部分文件，由现有上层异常处理记录；不会回滚文件或在停止请求时提前释放图像。
-        /// </remarks>
-        /// <exception cref="IOException">目录或文件写入失败，或 OpenCV 返回图片写入失败；并行写入异常可能包装在 AggregateException 中。</exception>
-        /// <exception cref="AggregateException">一个或多个并行图片保存操作失败，内部异常保留具体错误信息。</exception>
-        private Task SaveInspectionImagesAsync(string basePath, bool currentCameraIsSevenAxis)
+        /// <summary>将已判为 NG 的帧加入本轮归档队列，同时投递相机列的界面更新。</summary>
+        /// <param name="runNgImages">生产该帧的检测轮次队列，可以由多个相机任务并发写入。</param>
+        /// <param name="frame">已写完检测数据的 NG 帧定位记录。</param>
+        /// <remarks>由检测任务调用；当界面处理回调时已进入下一轮，跳过旧轮次的显示更新。</remarks>
+        private void RegisterNgImage(ConcurrentQueue<NgImageResultRecord> runNgImages, NgImageResultRecord frame)
         {
-            return Task.Run(() =>
+            runNgImages.Enqueue(frame);
+            System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
-                Directory.CreateDirectory(basePath);
-                var imageFiles = new List<KeyValuePair<string, Mat>>();
-                foreach (var camValue in Images)
-                {
-                    for (int i = 0; i < camValue.Value.Count; i++)
-                    {
-                        var segmentImages = camValue.Value[i];
-                        if (segmentImages.Count == 0)
-                        {
-                            continue;
-                        }
-
-                        string imageDirectory = $"{basePath}\\{i}\\{camValue.Key}";
-                        Directory.CreateDirectory(imageDirectory);
-                        foreach (var image in segmentImages)
-                        {
-                            imageFiles.Add(new KeyValuePair<string, Mat>(
-                                $"{imageDirectory}\\{image.Key:000000000000}.png", image.Value));
-                        }
-                    }
-                }
-
-                // 按图片分配工作，单相机、单分段也能并行；只读原图，避免逐张克隆带来的内存开销。
-                Parallel.ForEach(imageFiles, new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount))
-                }, image =>
-                {
-                    if (!Cv2.ImWrite(image.Key, image.Value))
-                    {
-                        throw new IOException($"图片保存失败：{image.Key}");
-                    }
-                });
-
-                using (FileStream stream = new FileStream($"{basePath}\\robotPoseKeys.xml", FileMode.Create))
-                {
-                    new XmlSerializer(robotPoseKeys.GetType()).Serialize(stream, robotPoseKeys);
-                }
-                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues.xml", FileMode.Create))
-                {
-                    // 保留六轴的七个字段、七轴的八个字段及原有排列，兼容历史模拟读取。
-                    List<double[]> pose = new List<double[]>();
-                    foreach (var poseKey in robotPoseValues)
-                    {
-                        pose.Add(currentCameraIsSevenAxis
-                            ? new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.R7, poseKey.PoseType }
-                            : new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.PoseType });
-                    }
-                    new XmlSerializer(pose.GetType()).Serialize(stream, pose);
-                }
-                using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues", FileMode.Create))
-                {
-                    new BinaryFormatter().Serialize(stream, robotPoseValues);
-                }
-            });
+                if (ReferenceEquals(currentNgImages, runNgImages))
+                    mainModel.AddNgImageResult(frame);
+            }));
         }
 
-        private void clearData()
+        /// <summary>
+        /// 保存单帧 NG 结果图所需的绘图输入。轮廓、胶区域和外接矩形拥有独立副本，
+        /// 检测主流程释放原矩阵后，后台仍可使用本帧的测量数据和检测参数生成 PNG。
+        /// </summary>
+        /// <remarks>构造后图像及判定数据只读。入队后由保存线程独占使用并释放，未移交时由创建方释放。</remarks>
+        private sealed class NgInspectionImage : IDisposable
         {
-            #region 清除数据
-            foreach (var item in Images.Values)
+            /// <summary>相机、检测段、帧号和采集时间键，用于关联原图及命名。</summary>
+            public readonly NgImageResultRecord Frame;
+            /// <summary>提供画布的物理尺寸及坐标缩放倍数。</summary>
+            private readonly CutSet cutSet;
+            /// <summary>本帧检测参数，提供各检测项和上下限。</summary>
+            private readonly ImageSet imageSet;
+            /// <summary>本帧测量数据和诊断信息，归档期间按只读使用。</summary>
+            private readonly Data data;
+            /// <summary>本帧总体和分项判定，用于生成结果文字及颜色。</summary>
+            private readonly BResult result;
+            /// <summary>独立持有的轮廓点矩阵，未检出轮廓时为空。</summary>
+            private readonly Mat contour;
+            /// <summary>独立持有的胶区域点矩阵，未检出胶区域时为空。</summary>
+            private readonly Mat region;
+            /// <summary>独立持有的胶区域外接矩形，未获得有效矩形时为空。</summary>
+            private readonly Mat rectangle;
+
+            /// <summary>在检测数据稳定后创建待归档记录，仅复制本帧实际存在的轮廓和区域矩阵。</summary>
+            /// <param name="frame">本帧的相机和采集位置标识。</param>
+            /// <param name="cutSet">本帧所属的检测段和画布配置，归档期间只读。</param>
+            /// <param name="imageSet">本帧对齐后采用的检测配置，归档期间只读。</param>
+            /// <param name="data">检测任务已写完的测量数据及诊断，归档期间只读。</param>
+            /// <param name="result">检测任务已写完的判定，归档期间只读。</param>
+            /// <param name="contour">检测模型持有的轮廓矩阵，可以为空；由创建方保证调用期间有效。</param>
+            /// <param name="region">检测模型持有的胶区域矩阵，可以为空；由创建方保证调用期间有效。</param>
+            /// <param name="rectangle">检测模型持有的外接矩形矩阵，可以为空；由创建方保证调用期间有效。</param>
+            /// <remarks>矩阵复制失败时先释放已经取得的副本，再传播异常。</remarks>
+            public NgInspectionImage(NgImageResultRecord frame, CutSet cutSet, ImageSet imageSet, Data data, BResult result,
+                Mat contour, Mat region, Mat rectangle)
+            {
+                Frame = frame;
+                this.cutSet = cutSet;
+                this.imageSet = imageSet;
+                this.data = data;
+                this.result = result;
+                try
+                {
+                    this.contour = contour?.Clone();
+                    this.region = region?.Clone();
+                    this.rectangle = rectangle?.Clone();
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            /// <summary>按本帧归档时保留的轮廓和判定生成一张带叠加标注的 PNG。</summary>
+            /// <param name="path">待创建的 PNG 完整路径，父目录必须已创建。</param>
+            /// <exception cref="IOException">结果图文件创建或写入失败。</exception>
+            /// <remarks>由存图线程调用，绘制结束前不得释放本帧矩阵。</remarks>
+            public void Save(string path)
+            {
+                GlobalVarAndFunc.SaveNgInspectionImage(path, cutSet, imageSet, contour, region, rectangle, data, result);
+            }
+
+            /// <summary>释放本记录独立持有的轮廓和区域矩阵；在所有读图操作结束后调用。</summary>
+            public void Dispose()
+            {
+                contour?.Dispose();
+                region?.Dispose();
+                rectangle?.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// 封装同一轮的原图、NG 结果及机器人位姿，包含后台定位归档所需的原图目录和 VIN。
+        /// </summary>
+        /// <remarks>入队后数据只供保存线程读取，写入退出后由后台释放原图和 NG 绘图矩阵。</remarks>
+        private sealed class InspectionImageSaveBatch
+        {
+            /// <summary>该产品的输出目录，保留相机、分段及位姿文件的原有相对路径。</summary>
+            public readonly string BasePath;
+            /// <summary>入队时记录的产品 VIN，用于后台日志归属。</summary>
+            public readonly string Vin;
+            /// <summary>为 true 时位姿 XML 包含第七轴角度 R7。</summary>
+            public readonly bool SevenAxis;
+            /// <summary>按相机、分段、时间索引的整批原图；保存任务独占释放责任。</summary>
+            public readonly InspectionImages Images;
+            /// <summary>已经分配独立绘图矩阵的 NG 帧，集合为空时无需生成 NG 目录。</summary>
+            public readonly IReadOnlyList<NgInspectionImage> NgImages;
+            /// <summary>与 PoseValues 按索引对应的机器人位姿采样时间键。</summary>
+            public readonly SynchronizedList<long> PoseKeys;
+            /// <summary>保留原有序列化类型的本批位姿值，入队后不再写入。</summary>
+            public readonly SynchronizedList<PoseParameters> PoseValues;
+
+            /// <summary>记录待移交的原图、NG 帧、位姿和输出信息，由批次持有各集合引用。</summary>
+            /// <param name="basePath">该批次的保存根目录，由后台创建。</param>
+            /// <param name="vin">本轮检测的 VIN，用于保存日志。</param>
+            /// <param name="sevenAxis">本轮相机是否采用七轴位姿格式。</param>
+            /// <param name="images">采集和检测已结束的原图集合，入队成功后交由后台释放。</param>
+            /// <param name="ngImages">待生成 NG 结果图的帧集合，允许为空集合，入队成功后交由后台释放。</param>
+            /// <param name="poseKeys">停止采集后的位姿时间键集合，入队后由批次持有。</param>
+            /// <param name="poseValues">与时间键顺序对应的位姿集合，入队后由批次持有。</param>
+            public InspectionImageSaveBatch(string basePath, string vin, bool sevenAxis, InspectionImages images,
+                IReadOnlyList<NgInspectionImage> ngImages, SynchronizedList<long> poseKeys, SynchronizedList<PoseParameters> poseValues)
+            {
+                BasePath = basePath;
+                Vin = vin;
+                SevenAxis = sevenAxis;
+                Images = images;
+                NgImages = ngImages;
+                PoseKeys = poseKeys;
+                PoseValues = poseValues;
+            }
+        }
+
+        /// <summary>
+        /// 将当前产品的原图、NG 绘图数据和位姿集合按批移交给后台队列。
+        /// 在锁内完成入队和原图集合交换，NG 帧的独立矩阵允许界面继续访问原检测结果。
+        /// </summary>
+        /// <param name="basePath">本轮检测的输出根目录，后台创建；应为合法的文件系统路径。</param>
+        /// <param name="vin">本轮产品的 VIN，随后用于记录保存结果。</param>
+        /// <param name="sevenAxis">为 true 时使用含 R7 的七轴位姿 XML，否则使用六轴格式。</param>
+        /// <remarks>仅由检测主线程在本轮生产者和原图使用者结束后调用。入队失败时释放 NG 副本，原图仍由检测流程管理。</remarks>
+        private void EnqueueInspectionImageSave(string basePath, string vin, bool sevenAxis)
+        {
+            var nextImages = new InspectionImages();
+            var nextPoseKeys = new SynchronizedList<long>();
+            var nextPoseValues = new SynchronizedList<PoseParameters>();
+            var ngImages = new List<NgInspectionImage>();
+            try
+            {
+                foreach (var frame in currentNgImages)
+                {
+                    try
+                    {
+                        string camera = frame.CameraKey;
+                        int segment = frame.SegmentIndex;
+                        long key = frame.ImageKey;
+                        var cutSet = sets[car.Name].CutSets[segment];
+                        var imageSets = cutSet.imageSet[camera[3] - '1'];
+                        int parameterId = GetRuntimeParameterId(camera, segment, frame.ImageIndex, Math.Min(cutSet.ImageNum, imageSets.Count));
+                        outLineDict[camera][segment].TryGetValue(key, out Mat contour);
+                        glueRegionDict[camera][segment].TryGetValue(key, out Mat region);
+                        glueSmallRectRegionDict[camera][segment].TryGetValue(key, out Mat rectangle);
+                        ngImages.Add(new NgInspectionImage(frame, cutSet, imageSets[parameterId],
+                            glueDataDict[camera][segment][key], glueResultDict[camera][segment][key], contour, region, rectangle));
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowMessage($"NG 结果图准备失败（{frame.CameraKey}/{frame.SegmentIndex}/{frame.ImageIndex}）：{ex}", LogType.ng);
+                    }
+                }
+
+                var batch = new InspectionImageSaveBatch(basePath, vin, sevenAxis, Images, ngImages, robotPoseKeys, robotPoseValues);
+                lock (imageSaveLock)
+                {
+                    // 后台拿到队列锁前完成交接；启动或入队失败时仍由检测流程管理原图。
+                    if (imageSaveWorker == null)
+                        imageSaveWorker = Task.Run(ProcessInspectionImageSaves);
+                    imageSaveQueue.Enqueue(batch);
+                    Images = nextImages;
+                    robotPoseKeys = nextPoseKeys;
+                    robotPoseValues = nextPoseValues;
+                }
+            }
+            catch
+            {
+                foreach (var image in ngImages)
+                    image.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>取得负责处理队列的后台任务，供检测流程退出时等待所有已移交批次保存和释放结束。</summary>
+        /// <returns>当前后台任务；队列和正在处理的批次都已结束时返回已完成任务。</returns>
+        /// <remarks>调用方须先停止提交新批次，再从检测线程等待，避免阻塞 WPF 的 Dispatcher。</remarks>
+        private Task WaitForInspectionImageSavesAsync()
+        {
+            lock (imageSaveLock)
+            {
+                return imageSaveWorker ?? Task.CompletedTask;
+            }
+        }
+
+        /// <summary>依次处理产品批次，在锁外保存原图和 NG 结果图，结束后分别释放其矩阵。</summary>
+        /// <remarks>同一模型只有一个消费者；每批原图可并行写入。一类图像失败时仍尝试保存另一类，并继续处理后续批次。</remarks>
+        private void ProcessInspectionImageSaves()
+        {
+            while (true)
+            {
+                InspectionImageSaveBatch batch;
+                lock (imageSaveLock)
+                {
+                    if (imageSaveQueue.Count == 0)
+                    {
+                        imageSaveWorker = null;
+                        return;
+                    }
+                    batch = imageSaveQueue.Dequeue();
+                }
+
+                WriteInspectionImageSaveLog(batch, _3DLaserGlueInspection.Resources.LanguageDict.StartSavingImages, LogType.normal);
+                bool saved = true;
+                try
+                {
+                    try
+                    {
+                        SaveInspectionImages(batch);
+                    }
+                    finally
+                    {
+                        DisposeInspectionImages(batch.Images);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    saved = false;
+                    WriteInspectionImageSaveLog(batch, _3DLaserGlueInspection.Resources.LanguageDict.ImageStorageException + ex, LogType.ng);
+                }
+                try
+                {
+                    try
+                    {
+                        SaveNgInspectionImages(batch);
+                    }
+                    finally
+                    {
+                        foreach (var image in batch.NgImages)
+                            image.Dispose();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    saved = false;
+                    WriteInspectionImageSaveLog(batch, $"NG 结果图保存失败：{ex}", LogType.ng);
+                }
+                if (saved)
+                    WriteInspectionImageSaveLog(batch, _3DLaserGlueInspection.Resources.LanguageDict.ImageStorageCompleted, LogType.normal);
+            }
+        }
+
+        /// <summary>在原图日期的并列 NG 目录中保存带检测标注的 PNG，逐帧生成以控制离屏画布内存。</summary>
+        /// <param name="batch">正在归档的批次；原图路径的上两级应为日期和产品目录，NG 帧可以为空集合。</param>
+        /// <exception cref="IOException">无法创建 NG 输出目录。</exception>
+        /// <exception cref="AggregateException">一张或多张结果图写入失败，内部异常保留路径和原因。</exception>
+        /// <remarks>由后台保存线程调用；单帧保存失败时记录原因并继续处理其余帧，文件名包含批次标识以保留复检图片。</remarks>
+        private void SaveNgInspectionImages(InspectionImageSaveBatch batch)
+        {
+            if (batch.NgImages.Count == 0)
+                return;
+
+            var dateDirectory = new DirectoryInfo(batch.BasePath).Parent;
+            string dateName = dateDirectory.Name + "_NG";
+            string vin = string.Join("_", (batch.Vin ?? "").Split(System.IO.Path.GetInvalidFileNameChars()));
+            string output = System.IO.Path.Combine(dateDirectory.Parent.FullName, dateName, $"{dateName} [{vin}]");
+            Directory.CreateDirectory(output);
+            string batchId = DateTime.Now.ToString("HH_mm_ss", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N");
+            var failures = new List<Exception>();
+            foreach (var image in batch.NgImages)
+            {
+                var frame = image.Frame;
+                string path = System.IO.Path.Combine(output, $"{batchId}_{frame.CameraKey}_{frame.SegmentIndex}_{frame.ImageIndex}_{frame.ImageKey:000000000000}.png");
+                try
+                {
+                    image.Save(path);
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(new IOException($"图片保存失败：{path}", ex));
+                }
+            }
+
+            if (failures.Count > 0)
+                throw new AggregateException(failures);
+        }
+
+        /// <summary>记录后台保存进度，使用入队时的 VIN 和路径标识批次，并异步更新界面日志。</summary>
+        /// <param name="batch">正在处理的保存批次，用其 VIN 和路径定位原图。</param>
+        /// <param name="message">保存开始、完成或包含异常详情的失败消息。</param>
+        /// <param name="type">日志级别，失败使用 NG，写入运行日志及错误日志。</param>
+        /// <remarks>不依赖当前检测 VIN，不等待界面更新。日志不可写时保留诊断信息，避免阻止下一批保存。</remarks>
+        private void WriteInspectionImageSaveLog(InspectionImageSaveBatch batch, string message, LogType type)
+        {
+            string entry = $"[VIN:{batch.Vin}][ThreadId:{Thread.CurrentThread.ManagedThreadId}][存图:{batch.BasePath}] {message}";
+            try
+            {
+                PublishLog(entry, type, true);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("{0}\r\n记录存图日志失败：{1}", entry, ex);
+            }
+        }
+
+        /// <summary>按原目录和 PNG 参数保存单个批次，以最多四路并发写图，全部图片成功后再写原有格式的三份位姿文件。</summary>
+        /// <param name="batch">由后台独占的图片与位姿批次，方法返回或抛出前必须保持有效。</param>
+        /// <remarks>仅借用本批原图进行读取，不释放图像。并行操作结束后才返回或抛出，文件流均在方法内部关闭。</remarks>
+        /// <exception cref="IOException">创建目录、写入文件失败，或 OpenCV 报告无法写入图片。</exception>
+        /// <exception cref="AggregateException">一张或多张图片的并行写入失败，内部异常包含原因。</exception>
+        /// <exception cref="InvalidOperationException">位姿 XML 序列化失败。</exception>
+        /// <exception cref="System.Runtime.Serialization.SerializationException">位姿二进制序列化失败。</exception>
+        private static void SaveInspectionImages(InspectionImageSaveBatch batch)
+        {
+            string basePath = batch.BasePath;
+            Directory.CreateDirectory(basePath);
+            var imageFiles = new List<KeyValuePair<string, Mat>>();
+            foreach (var camValue in batch.Images)
+            {
+                for (int i = 0; i < camValue.Value.Count; i++)
+                {
+                    var segmentImages = camValue.Value[i];
+                    if (segmentImages.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    string imageDirectory = $"{basePath}\\{i}\\{camValue.Key}";
+                    Directory.CreateDirectory(imageDirectory);
+                    foreach (var image in segmentImages)
+                    {
+                        imageFiles.Add(new KeyValuePair<string, Mat>(
+                            $"{imageDirectory}\\{image.Key:000000000000}.png", image.Value));
+                    }
+                }
+            }
+
+            // 按图片分配工作，单相机、单分段也能并行；只读原图，避免逐张克隆带来的内存开销。
+            Parallel.ForEach(imageFiles, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount))
+            }, image =>
+            {
+                if (!Cv2.ImWrite(image.Key, image.Value))
+                {
+                    throw new IOException($"图片保存失败：{image.Key}");
+                }
+            });
+
+            using (FileStream stream = new FileStream($"{basePath}\\robotPoseKeys.xml", FileMode.Create))
+            {
+                new XmlSerializer(batch.PoseKeys.GetType()).Serialize(stream, batch.PoseKeys);
+            }
+            using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues.xml", FileMode.Create))
+            {
+                // 保留六轴的七个字段、七轴的八个字段及原有排列，兼容历史模拟读取。
+                List<double[]> pose = new List<double[]>();
+                foreach (var poseKey in batch.PoseValues)
+                {
+                    pose.Add(batch.SevenAxis
+                        ? new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.R7, poseKey.PoseType }
+                        : new double[] { poseKey.x, poseKey.y, poseKey.z, poseKey.rx, poseKey.ry, poseKey.rz, poseKey.PoseType });
+                }
+                new XmlSerializer(pose.GetType()).Serialize(stream, pose);
+            }
+            using (FileStream stream = new FileStream($"{basePath}\\robotPoseValues", FileMode.Create))
+            {
+                new BinaryFormatter().Serialize(stream, batch.PoseValues);
+            }
+        }
+
+        /// <summary>释放给定批次中每张原图的非托管内存，供未移交的检测数据和已移交的保存批次共用。</summary>
+        /// <param name="images">由调用方独占清理的原图集合，可以为空集合；其中的 Mat 在调用后不再可用。</param>
+        /// <remarks>调用方必须等待采集回调及该集合的所有使用者结束。方法只释放 Mat，不更换集合或更新界面。</remarks>
+        private static void DisposeInspectionImages(InspectionImages images)
+        {
+            foreach (var item in images.Values)
             {
                 foreach (var item2 in item)
                 {
@@ -3316,6 +3644,20 @@ namespace _3DLaserGlueInspection
                     }
                 }
             }
+        }
+
+        /// <summary>重置当轮 NG 列表，释放检测仍持有的图像和轮廓，再清空位姿及其他检测显示。</summary>
+        /// <remarks>由检测主线程在初始化下一轮时调用。先在界面线程清空 NG 行以终止回看，已移交的矩阵由保存队列管理。</remarks>
+        private void clearData()
+        {
+            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            {
+                currentNgImages = new ConcurrentQueue<NgImageResultRecord>();
+                mainModel.NgImageResultRecords.Clear();
+            });
+
+            #region 清除数据
+            DisposeInspectionImages(Images);
             foreach (var item in outLineDict.Values)
             {
                 foreach (var item2 in item)
@@ -3467,7 +3809,16 @@ namespace _3DLaserGlueInspection
             [CallerLineNumber] int callerLineNumber = 0)
         {
             message = ProcessMessage(message, type, callerMemberName, callerFilePath, callerLineNumber);
+            PublishLog(message, type, false);
+        }
 
+        /// <summary>将已经格式化的日志写入日志文件并显示在主窗口，供同步运行日志和后台归档进度共用。</summary>
+        /// <param name="message">带有该次操作上下文的日志文本。</param>
+        /// <param name="type">日志级别，决定界面标记和日志文件分流。</param>
+        /// <param name="asyncUi">为 true 时只异步通知仍在运行的界面，适用于退出时需要等待的后台任务；否则沿用同步更新。</param>
+        /// <remarks>界面集合只在 Dispatcher 上访问。文件 IO 异常由调用方处理。</remarks>
+        private void PublishLog(string message, LogType type, bool asyncUi)
+        {
             DateTime dateTime = DateTime.Now;
 
 
@@ -3495,7 +3846,7 @@ namespace _3DLaserGlueInspection
                 default:
                     break;
             }
-            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            Action publishToUi = () =>
             {
                 while (mainModel.LogRecords.Count > 10000)
                     //while (mainModel.LogRecords.Count > 0)
@@ -3503,7 +3854,20 @@ namespace _3DLaserGlueInspection
                     mainModel.LogRecords.RemoveAt(mainModel.LogRecords.Count - 1);
                 }
                 mainModel.LogRecords.Insert(0, logRecord);
-            });
+            };
+
+            if (asyncUi)
+            {
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+                {
+                    dispatcher.BeginInvoke(publishToUi);
+                }
+            }
+            else
+            {
+                System.Windows.Application.Current.Dispatcher.Invoke(publishToUi);
+            }
 
             WriteLog(message, type, dateTime);
         }
