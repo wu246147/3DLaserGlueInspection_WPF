@@ -3510,8 +3510,11 @@ namespace _3DLaserGlueInspection
             }
         }
 
-        /// <summary>在原图日期的并列 NG 目录中保存带检测标注的 PNG，逐帧生成以控制离屏画布内存。</summary>
-        /// <param name="batch">正在归档的批次；原图路径的上两级应为日期和产品目录，NG 帧可以为空集合。</param>
+        /// <summary>
+        /// 在产品的日期_NG 目录下保存带检测标注的 PNG，直接复用本批原图的末级目录名，
+        /// 使两处的检测时间、VIN 和整件判定一致；逐帧生成以控制离屏画布内存。
+        /// </summary>
+        /// <param name="batch">正在归档的批次；原图路径应包含产品、日期和本批目录，NG 帧可以为空集合。</param>
         /// <exception cref="IOException">无法创建 NG 输出目录。</exception>
         /// <exception cref="AggregateException">一张或多张结果图写入失败，内部异常保留路径和原因。</exception>
         /// <remarks>由后台保存线程调用；单帧保存失败时记录原因并继续处理其余帧，文件名包含批次标识以保留复检图片。</remarks>
@@ -3520,10 +3523,9 @@ namespace _3DLaserGlueInspection
             if (batch.NgImages.Count == 0)
                 return;
 
-            var dateDirectory = new DirectoryInfo(batch.BasePath).Parent;
-            string dateName = dateDirectory.Name + "_NG";
-            string vin = string.Join("_", (batch.Vin ?? "").Split(System.IO.Path.GetInvalidFileNameChars()));
-            string output = System.IO.Path.Combine(dateDirectory.Parent.FullName, dateName, $"{dateName} [{vin}]");
+            var rawDirectory = new DirectoryInfo(batch.BasePath);
+            var dateDirectory = rawDirectory.Parent;
+            string output = System.IO.Path.Combine(dateDirectory.Parent.FullName, dateDirectory.Name + "_NG", rawDirectory.Name);
             Directory.CreateDirectory(output);
             string batchId = DateTime.Now.ToString("HH_mm_ss", CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N");
             var failures = new List<Exception>();
