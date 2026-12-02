@@ -2585,6 +2585,12 @@ namespace _3DLaserGlueInspection
 
     public class CamParams
     {
+        /// <summary>每台相机的内参主文件名，供加载和保存共用。</summary>
+        private const string CameraIntrinsicFileName = "camparam.dat";
+
+        /// <summary>每台相机的内参备份文件名，主文件读取失败时使用。</summary>
+        private const string CameraIntrinsicBackupFileName = "camparam_bak.dat";
+
         public string ErrMsg => _errMsg;
         string _errMsg = string.Empty;
         //保存的参数
@@ -2888,6 +2894,14 @@ namespace _3DLaserGlueInspection
             }
         }
 
+        /// <summary>
+        /// 从程序目录下的 Data\CamSet 加载各参数组的相机配置和标定数据，并更新坐标变换。
+        /// 相机内参优先读取 .dat 主文件及备份，两者均缺失时再查找旧版内参文件。
+        /// </summary>
+        /// <returns>所有配置和标定数据均加载成功时返回 true，目录缺失或任一相机加载失败时返回 false。</returns>
+        /// <exception cref="IOException">枚举配置目录时发生未被各相机读取分支处理的文件系统错误。</exception>
+        /// <exception cref="UnauthorizedAccessException">没有访问待枚举的配置目录的权限。</exception>
+        /// <remarks>加载前会清空当前配置并释放旧的原生矩阵。调用期间不得并发读写同一实例的配置。</remarks>
         public bool Load()
         {
             bool results = true;
@@ -3017,15 +3031,29 @@ namespace _3DLaserGlueInspection
                             }
                         }
 
+                        string intrinsicPath = Path.Combine(camPath, CameraIntrinsicFileName);
+                        string intrinsicBackupPath = Path.Combine(camPath, CameraIntrinsicBackupFileName);
+                        // 仅在两个新文件均缺失时回退，避免新文件读取失败后误用旧标定。
+                        if (!File.Exists(intrinsicPath) && !File.Exists(intrinsicBackupPath))
+                        {
+                            string legacyPath = Path.Combine(camPath, "camparam.cal");
+                            if (File.Exists(legacyPath))
+                            {
+                                intrinsicPath = legacyPath;
+                            }
+
+                            string legacyBackupPath = Path.Combine(camPath, "camparam_bak.xml");
+                            intrinsicBackupPath = File.Exists(legacyBackupPath)
+                                ? legacyBackupPath
+                                : Path.Combine(camPath, "camparam_bak.cal");
+                        }
+
                         bool result2 = true;
                         try
                         {
-                            string paramPath = camPath + "\\camparam.cal";
-                            if (File.Exists(paramPath))
+                            if (File.Exists(intrinsicPath))
                             {
-                                var hCamPar = new CameraParameters();
-                                //hCamPar.ReadCamPar(paramPath);
-                                hCamPar = HFileIO.ReadCamPara(paramPath);
+                                var hCamPar = HFileIO.ReadCamPara(intrinsicPath);
                                 if (CamPar[name].ContainsKey(camKey))
                                 {
                                     CamPar[name][camKey] = hCamPar;
@@ -3038,7 +3066,7 @@ namespace _3DLaserGlueInspection
                             else
                             {
                                 result2 = false;
-                                _errMsg = paramPath + _3DLaserGlueInspection.Resources.LanguageDict.FileDoesNotExist;
+                                _errMsg = intrinsicPath + _3DLaserGlueInspection.Resources.LanguageDict.FileDoesNotExist;
                             }
                         }
                         catch (Exception ex)
@@ -3051,12 +3079,9 @@ namespace _3DLaserGlueInspection
                             result2 = true;
                             try
                             {
-                                string paramPath = camPath + "\\camparam_bak.xml";
-                                if (File.Exists(paramPath))
+                                if (File.Exists(intrinsicBackupPath))
                                 {
-                                    var hCamPar = new CameraParameters();
-                                    //hCamPar.ReadCamPar(paramPath);
-                                    hCamPar = HFileIO.ReadCamPara(paramPath);
+                                    var hCamPar = HFileIO.ReadCamPara(intrinsicBackupPath);
 
                                     if (CamPar[name].ContainsKey(camKey))
                                     {
@@ -3582,6 +3607,13 @@ namespace _3DLaserGlueInspection
 
             return results;
         }
+
+        /// <summary>
+        /// 将当前相机配置和标定数据写入程序目录下的 Data\CamSet，并复制备份。
+        /// 相机内参主文件和备份均使用 .dat 后缀。
+        /// </summary>
+        /// <returns>保存全部数据成功时返回 true，发生异常时记录到 ErrMsg 并返回 false。</returns>
+        /// <remarks>按文件依次覆盖写入，失败时已写入的文件可能已更新。调用期间不得并发修改同一实例的配置。</remarks>
         public bool Save()
         {
             bool result = true;
@@ -3623,11 +3655,11 @@ namespace _3DLaserGlueInspection
                             Directory.CreateDirectory(path);
                         }
 
-                        string paramPath = $"{path}\\camparam.cal";
+                        string paramPath = Path.Combine(path, CameraIntrinsicFileName);
                         //CamPar[name][key].WriteCamPar(paramPath);
                         HFileIO.WriteCamPara(paramPath, CamPar[name][key]);
 
-                        File.Copy(paramPath, path + "\\camparam_bak.cal", true);
+                        File.Copy(paramPath, Path.Combine(path, CameraIntrinsicBackupFileName), true);
                     }
                 }
 

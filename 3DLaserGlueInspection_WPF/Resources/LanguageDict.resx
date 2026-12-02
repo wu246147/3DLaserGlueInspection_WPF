@@ -1055,7 +1055,7 @@
     <value>文件夹不存在</value>
   </data>
   <data name="TheInternalReferenceCamparamCalDoesNotExist" xml:space="preserve">
-    <value>内参(camparam.cal)不存在</value>
+    <value>内参(camparam.dat)不存在</value>
   </data>
   <data name="TheMainThreadIsAlreadyRunning" xml:space="preserve">
     <value>主线程已经运行中</value>

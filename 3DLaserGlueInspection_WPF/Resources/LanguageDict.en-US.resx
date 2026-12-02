@@ -1058,7 +1058,7 @@ Cloud</value>
     <value>The folder does not exist</value>
   </data>
   <data name="TheInternalReferenceCamparamCalDoesNotExist" xml:space="preserve">
-    <value>The internal reference (camparam. cal) does not exist</value>
+    <value>The camera intrinsic parameter file (camparam.dat) does not exist</value>
   </data>
   <data name="TheMainThreadIsAlreadyRunning" xml:space="preserve">
     <value>The main thread is already running</value>

@@ -163,7 +163,7 @@ Project,File,Key,Comment,,Comment.en-US,.en-US
 3DLaserGlueInspection_WPF,Resources\LanguageDict,CoordinateConversionLighttocamDoesNotExist,,坐标转换(LightToCam)不存在,,Coordinate conversion (LightToCam) does not exist
 3DLaserGlueInspection_WPF,Resources\LanguageDict,ExternalParameterToolincamDatDoesNotExist,,外参(ToolInCam.dat)不存在,,External parameter (ToolInCam. dat) does not exist
 3DLaserGlueInspection_WPF,Resources\LanguageDict,ExternalParameterLightincamDatDoesNotExist,,外参(LightInCam.dat)不存在,,External parameter (LightInCam. dat) does not exist
-3DLaserGlueInspection_WPF,Resources\LanguageDict,TheInternalReferenceCamparamCalDoesNotExist,,内参(camparam.cal)不存在,,The internal reference (camparam. cal) does not exist
+3DLaserGlueInspection_WPF,Resources\LanguageDict,TheInternalReferenceCamparamCalDoesNotExist,,内参(camparam.dat)不存在,,The camera intrinsic parameter file (camparam.dat) does not exist
 3DLaserGlueInspection_WPF,Resources\LanguageDict,InitializeDataSuccessfully,,初始化数据成功,,Initialize data successfully
 3DLaserGlueInspection_WPF,Resources\LanguageDict,RobotAttitudeAcquisitionTaskHasBeenInitiatedAndCompleted,,机器人姿态获取任务启动完成,,Robot attitude acquisition task has been initiated and completed
 3DLaserGlueInspection_WPF,Resources\LanguageDict,OutputRunningSignal,,输出Running信号,,Output Running Signal

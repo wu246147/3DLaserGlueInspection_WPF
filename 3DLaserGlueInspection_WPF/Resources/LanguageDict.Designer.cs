@@ -3911,7 +3911,7 @@ namespace _3DLaserGlueInspection.Resources {
         }
         
         /// <summary>
-        ///   查找类似 内参(camparam.cal)不存在 的本地化字符串。
+        ///   查找类似 内参(camparam.dat)不存在 的本地化字符串。
         /// </summary>
         public static string TheInternalReferenceCamparamCalDoesNotExist {
             get {
