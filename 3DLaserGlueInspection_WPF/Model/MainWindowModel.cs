@@ -75,6 +75,14 @@ namespace _3DLaserGlueInspection
         public event DispImageHWindowEventHandler DispImageHWindowNumericalModelDiagramEvent;
         public event DispPolylineHWindowEventHandler DispPolylineHWindowNumericalModelDiagramEvent;
 
+        /// <summary>本轮已绘制的二维结果点及其检测段和采集帧索引，索引均从零开始。</summary>
+        /// <remarks>只在 UI 线程写入和读取，与界面上的结果标记一起追加；产品切换或清理时清空。</remarks>
+        private readonly List<(System.Windows.Point Position, (int SegmentIndex, int ImageIndex) Item)> trajectoryFrames
+            = new List<(System.Windows.Point Position, (int SegmentIndex, int ImageIndex) Item)>();
+
+        /// <summary>提供当前二维图上的可点选结果；仅供 UI 线程按图像坐标查询。</summary>
+        internal IReadOnlyList<(System.Windows.Point Position, (int SegmentIndex, int ImageIndex) Item)> TrajectoryFrames => trajectoryFrames;
+
         public event DispClearHWindowEventHandler DispClearHWindowControlEvent;
         public event DispImageWithoutCloneHWindowEventHandler DispImageWithoutCloneHWindowControlEvent;
         public event DispTextInImageHWindowEventHandler DispTextInImageHWindowControlEvent;
@@ -325,6 +333,7 @@ namespace _3DLaserGlueInspection
         }
         /// <summary>
         /// 加载检测与设备参数，连接机器人、PLC 和相机，并在停止请求前循环执行产品识别、采集、检测及结果输出。
+        /// 收到切换作业信号时点亮指示灯，收到开始信号 OFF 或进入退出清理时将灯置灰。
         /// 退出时撤销 Ready、关闭通讯和相机，恢复运行显示，并在清理的 finally 中发出 RunFinished 通知。
         /// </summary>
         /// <remarks>
@@ -532,7 +541,6 @@ namespace _3DLaserGlueInspection
                         {
                             if (val == true)
                             {
-                                ShowMessage("收到切换车型信号");
                                 break;
                             }
                         }
@@ -545,7 +553,6 @@ namespace _3DLaserGlueInspection
                             {
                                 if (val == true)
                                 {
-                                    ShowMessage("收到切换车型信号");
                                     break;
                                 }
                             }
@@ -560,6 +567,8 @@ namespace _3DLaserGlueInspection
 
                     }
 
+                    mainModel.jobSwitchLabelColorControl = labelColorEnum["green"];
+                    ShowMessage("收到切换车型信号");
 
                     // 复位
                     if (!robot.Write(DO.TotalResultOK, false)) return;
@@ -1531,6 +1540,7 @@ namespace _3DLaserGlueInspection
                         {
                             if (val == true)
                             {
+                                mainModel.jobSwitchLabelColorControl = labelColorEnum["gray"];
                                 ShowMessage(_3DLaserGlueInspection.Resources.LanguageDict.ReceiveTheStartSignalToTurnOff);
                                 break;
                             }
@@ -1600,6 +1610,7 @@ namespace _3DLaserGlueInspection
             {
                 try
                 {
+                    mainModel.jobSwitchLabelColorControl = labelColorEnum["gray"];
                     robot.Write(DO.Ready, false);
 
                     robot.Close();
@@ -1669,7 +1680,7 @@ namespace _3DLaserGlueInspection
         /// <param name="camParam">输出当前参数组的相机配置集合。</param>
         /// <param name="set">输出已加载的车型检测参数；资源由主流程的既有清理逻辑管理。</param>
         /// <returns>初始化并安排任务成功时为 true，设备、参数或停止条件不满足时为 false。</returns>
-        /// <remarks>由唯一主流程线程调用；后台任务使用参数快照，临时映射不写入配置文件。</remarks>
+        /// <remarks>由唯一主流程线程调用；后台任务使用参数快照，临时映射不写入配置文件。二维检测点随显示回调登记到 UI 线程持有的列表。</remarks>
         private bool initRun(out ushort ID, out Car car, out string inVIN, out DateTime dateTime, out Dictionary<string, CamParam> camParam, out Setting set)
         {
             runtimeImageParameterOffsets.Clear();
@@ -1786,6 +1797,7 @@ namespace _3DLaserGlueInspection
             //显示NumericalModelDiagram
             System.Windows.Application.Current.Dispatcher.Invoke(() =>
             {
+                trajectoryFrames.Clear();
                 DispImageHWindowNumericalModelDiagramEvent(GlobalVarAndFunc.ConvertMatToBitmapImage(set_copy.image));
             });
 
@@ -3120,6 +3132,7 @@ namespace _3DLaserGlueInspection
                             bool showResult = true;//显示结果，根据当前帧的所有相机检测结果来判断
 
                             double row = 0, col = 0, angle = 0;
+                            bool hasTrajectoryPosition = false;
                             //添加结果判断和显示功能
                             var cutSet = set_copy.CutSets[indexResultShowDict[camParamTmp.Keys.ToArray()[0]]];
 
@@ -3153,7 +3166,7 @@ namespace _3DLaserGlueInspection
                             int indexCross = referenceParameterId - cutSet.StartImageIndex;
                             int setCount = cutSet.EndImageIndex - cutSet.StartImageIndex + 1;
 
-                            if (indexCross >= 0 && indexCross < setCount)
+                            if (referenceParameterId >= 0 && indexCross >= 0 && indexCross < setCount)
                             {
                                 if (mapper.isCalib())
                                 {
@@ -3179,6 +3192,7 @@ namespace _3DLaserGlueInspection
                                             row = _2dPoint[1];
                                             col = _2dPoint[0];
                                             angle = 45;
+                                            hasTrajectoryPosition = true;
                                         }
                                     }
 
@@ -3189,12 +3203,15 @@ namespace _3DLaserGlueInspection
                                     row = rowss[indexResultShowDict[camParamTmp.Keys.ToArray()[0]]][indexCross];
                                     col = colss[indexResultShowDict[camParamTmp.Keys.ToArray()[0]]][indexCross];
                                     angle = angless[indexResultShowDict[camParamTmp.Keys.ToArray()[0]]][indexCross];
+                                    hasTrajectoryPosition = true;
 
                                 }
                             }
 
-                            //记录2d坐标位置，用于查询显示
+                            if (hasTrajectoryPosition)
                             {
+                                // 二维结果按正在绘制的段写入，避免处理线程已前进到下一段时黄点关联错位。
+                                var position = new System.Windows.Point(col, row);
                                 foreach (var item in camParamTmp)
                                 {
                                     bool CamEnabled = item.Key == "Cam1" ? cutSets[indexResultShowDict[camParamTmp.Keys.ToArray()[0]]].CamEnabled[0] :
@@ -3205,21 +3222,16 @@ namespace _3DLaserGlueInspection
                                     if (CamEnabled)
                                     {
 
-                                        var dictImageKey = ImageKeys[item.Key][indexResultShowDict[item.Key]];
-
-                                        imageKey = dictImageKey[indexImage];
-
-                                        glue2DCheckPoint[item.Key][indexImageCutProcessDict[item.Key]].Add(imageKey, new System.Windows.Point(col, row));
-                                        
-                                     } 
+                                        int segmentIndex = indexResultShowDict[item.Key];
+                                        imageKey = ImageKeys[item.Key][segmentIndex][indexImage];
+                                        var segmentPoints = glue2DCheckPoint[item.Key][segmentIndex];
+                                        lock (segmentPoints)
+                                            segmentPoints.Add(imageKey, position);
+                                    }
                                 }
+                                hWindowNumericalModelDiagramDispCross(row, col, angle, cutSet.Size,
+                                    showResult ? Colors.Green : Colors.Red, (indexResultShowDict[referenceCamera], indexImage));
                             }
-                            
-
-
-                            if (indexCross >= 0 && indexCross < setCount)
-                                hWindowNumericalModelDiagramDispCross(row, col,
-                                            angle, cutSet.Size, showResult ? Colors.Green : Colors.Red);
 
                             indexImage++;
 
@@ -3650,10 +3662,13 @@ namespace _3DLaserGlueInspection
 
         /// <summary>重置当轮 NG 列表，释放检测仍持有的图像和轮廓，再清空位姿及其他检测显示。</summary>
         /// <remarks>由检测主线程在初始化下一轮时调用。先在界面线程清空 NG 行以终止回看，已移交的矩阵由保存队列管理。</remarks>
+        /// <summary>清理上一轮检测资源和界面结果，在释放帧数据之前先关闭该轮轨迹点选。</summary>
+        /// <remarks>由检测主流程调用；集合清理在 UI 线程同步执行，图像和矩阵由原清理流程释放。</remarks>
         private void clearData()
         {
             System.Windows.Application.Current.Dispatcher.Invoke(() =>
             {
+                trajectoryFrames.Clear();
                 currentNgImages = new ConcurrentQueue<NgImageResultRecord>();
                 mainModel.NgImageResultRecords.Clear();
             });
@@ -3743,7 +3758,16 @@ namespace _3DLaserGlueInspection
             });
         }
 
-        private void hWindowNumericalModelDiagramDispCross(double row, double col, double angle, double size, System.Windows.Media.Color color)
+        /// <summary>将二维轨迹标记发布到 UI 线程，并在绘制检测结果时登记它对应的图片列表位置。</summary>
+        /// <param name="row">标记中心的图像行坐标，单位为像素。</param>
+        /// <param name="col">标记中心的图像列坐标，单位为像素。</param>
+        /// <param name="angle">用于绘制标记的旋转角度，单位为度。</param>
+        /// <param name="size">标记从中心到端点的距离，单位为图像像素。</param>
+        /// <param name="color">轨迹标记的颜色。</param>
+        /// <param name="trajectoryFrame">从零开始的检测段和采集帧索引；参考标记或无定位数据时为空。</param>
+        /// <remarks>调用后由 Dispatcher 异步绘制及登记，避免界面在后台线程写入期间遍历点选集合。</remarks>
+        private void hWindowNumericalModelDiagramDispCross(double row, double col, double angle, double size,
+            System.Windows.Media.Color color, (int SegmentIndex, int ImageIndex)? trajectoryFrame = null)
         {
             //生成交叉图案
             System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
@@ -3763,6 +3787,8 @@ namespace _3DLaserGlueInspection
 
                 //DispPolylineHWindowNumericalModelDiagramEvent(Points1, color, 2);
                 DispPolylineHWindowNumericalModelDiagramEvent(Points2, color, 2);
+                if (trajectoryFrame.HasValue)
+                    trajectoryFrames.Add((new System.Windows.Point(col, row), trajectoryFrame.Value));
                 //hXLDCont.Dispose();
             }
             ));

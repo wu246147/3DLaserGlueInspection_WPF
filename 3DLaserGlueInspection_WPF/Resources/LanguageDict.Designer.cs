@@ -3396,6 +3396,20 @@ namespace _3DLaserGlueInspection.Resources {
                 return ResourceManager.GetString("ShowImage", resourceCulture);
             }
         }
+
+        /// <summary>二维结果横向偏移输入框的本地化标签，单位为毫米。</summary>
+        public static string ShowOffsetX {
+            get {
+                return ResourceManager.GetString("ShowOffsetX", resourceCulture);
+            }
+        }
+
+        /// <summary>二维结果纵向偏移输入框的本地化标签，单位为毫米。</summary>
+        public static string ShowOffsetY {
+            get {
+                return ResourceManager.GetString("ShowOffsetY", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 显示范围 的本地化字符串。

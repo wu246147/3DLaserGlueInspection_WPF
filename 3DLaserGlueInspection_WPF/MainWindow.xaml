@@ -79,7 +79,7 @@
                     Background="#FF242B35"
                     BorderBrush="{x:Null}"
                     Content="{x:Static resx:LanguageDict.log}" 
-                    ContentStringFormat="{}   {0} 1.10.4 "
+                    ContentStringFormat="{}   {0} 1.10.5 "
                     FontSize="22"
                     Foreground="#FF1679D0" />
 
@@ -374,17 +374,38 @@
                     FontSize="22"
                     Foreground="#0078DC"
                     Text="&#xE67E;" />
-                <Button
-                    x:Name="ButtonRun"
+                <StackPanel
                     Grid.Row="1"
-                    Width="150"
                     Margin="0,106,0,21"
                     HorizontalAlignment="Center"
-                    Click="ButtonRun_Click"
-                    Content="{Binding buttonRunContentControl}"
-                    FontFamily="Assets/Fonts/#iconfont"
-                    Tag="{Binding buttonRunTagControl}"
-                    Template="{StaticResource IconTextButtonTemplate}" />
+                    Orientation="Horizontal">
+                    <Button
+                        x:Name="ButtonRun"
+                        Width="150"
+                        Click="ButtonRun_Click"
+                        Content="{Binding buttonRunContentControl}"
+                        FontFamily="Assets/Fonts/#iconfont"
+                        Tag="{Binding buttonRunTagControl}"
+                        Template="{StaticResource IconTextButtonTemplate}" />
+                    <Label
+                        x:Name="LabelJobSwitch"
+                        Margin="8,0,0,0"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False">
+                        <Border
+                            Width="24"
+                            Height="24"
+                            Background="{Binding jobSwitchLabelColorControl, FallbackValue=Gray}"
+                            BorderBrush="Black"
+                            BorderThickness="1"
+                            CornerRadius="24">
+                            <Border.Effect>
+                                <BlurEffect Radius="10" />
+                            </Border.Effect>
+                        </Border>
+                    </Label>
+                </StackPanel>
                 <Button Content="test" HorizontalAlignment="Center" Margin="0,144,0,0" Grid.Row="1" VerticalAlignment="Top" Click="Button_Click" Visibility="Hidden"/>
                 <Label
                     Grid.Row="1"
@@ -645,6 +666,7 @@
                     FontSize="14"
                     Foreground="White"
                     Header="{x:Static resx:LanguageDict.PictureList}"
+                    x:Name="pictureListTab"
                     Template="{StaticResource TabItemTemplate}">
                     <Grid Background="#FF2A3440">
                         <DataGrid
@@ -676,7 +698,7 @@
                                     HeaderStringFormat="{}{0} 1" >
 
                                     <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource ImageListCellStyle}">
                                             <Setter Property="Foreground"
                             Value="{Binding Cam1Result,
                             Converter={StaticResource ResultColor}}" />
@@ -691,7 +713,7 @@
                                     Header="{x:Static resx:LanguageDict.Cam1}"
                                     HeaderStringFormat="{}{0} 2">
                                     <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource ImageListCellStyle}">
                                             <Setter Property="Foreground"
 Value="{Binding Cam2Result,
 Converter={StaticResource ResultColor}}" />
@@ -704,7 +726,7 @@ Converter={StaticResource ResultColor}}" />
                                     Header="{x:Static resx:LanguageDict.Cam1}"
                                     HeaderStringFormat="{}{0} 3">
                                     <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource ImageListCellStyle}">
                                             <Setter Property="Foreground"
 Value="{Binding Cam3Result,
 Converter={StaticResource ResultColor}}" />
@@ -718,7 +740,7 @@ Converter={StaticResource ResultColor}}" />
                                     Header="{x:Static resx:LanguageDict.Cam1}"
                                     HeaderStringFormat="{}{0} 4" >
                                     <DataGridTextColumn.CellStyle>
-                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                        <Style TargetType="DataGridCell" BasedOn="{StaticResource ImageListCellStyle}">
                                             <Setter Property="Foreground"
 Value="{Binding Cam4Result,
 Converter={StaticResource ResultColor}}" />
@@ -815,7 +837,7 @@ Converter={StaticResource ResultColor}}" />
                             SelectionUnit="Cell"
                             VerticalScrollBarVisibility="Auto">
                             <DataGrid.CellStyle>
-                                <Style TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+                                <Style TargetType="DataGridCell" BasedOn="{StaticResource ImageListCellStyle}">
                                     <Setter Property="Foreground" Value="Red" />
                                 </Style>
                             </DataGrid.CellStyle>

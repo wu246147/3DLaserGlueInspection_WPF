@@ -133,7 +133,7 @@ namespace _3DLaserGlueInspection
         /// </summary>
         /// <param name="sender">触发 Loaded 事件的主窗口，本方法不读取该参数。</param>
         /// <param name="e">WPF 加载事件参数，本方法不读取其内容。</param>
-        /// <remarks>仅在 UI 线程执行；自动启动会创建主流程线程，按当前配置加载参数并连接设备，退出清理由主流程负责。</remarks>
+        /// <remarks>仅在 UI 线程执行，绑定轨迹点选及结果显示事件；自动启动会创建主流程线程并连接设备，退出清理由主流程负责。</remarks>
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
 
@@ -144,6 +144,7 @@ namespace _3DLaserGlueInspection
 
             model.DispImageHWindowNumericalModelDiagramEvent += hWindowModel.SetImageSource;
             model.DispPolylineHWindowNumericalModelDiagramEvent += hWindowModel.AddPolyline;
+            hWindowModel.PreviewMouseLeftButtonUp += InspectionTrajectory_MouseLeftButtonUp;
 
             model.DispClearHWindowControlEvent += hWindowControl.ClearChildren;
             model.DispImageWithoutCloneHWindowControlEvent += hWindowControl.SetImageSource;
@@ -615,6 +616,63 @@ namespace _3DLaserGlueInspection
                 ShowSelectedNgImage();
         }
 
+        /// <summary>
+        /// 从已显示的二维检测结果中选取离点击最近的帧，切换到图片列表并滚动到对应单元格。
+        /// 同一帧有多台相机时优先沿用当前相机列，其次选择第一个有图片的可见列。
+        /// </summary>
+        /// <param name="sender">主界面二维轨迹控件，不读取其实例。</param>
+        /// <param name="e">左键释放事件；成功选中单元格时标记为已处理。</param>
+        /// <remarks>仅在 UI 线程执行，通过原有单元格选择事件刷新检测结果和黄色圆点。</remarks>
+        private void InspectionTrajectory_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!hWindowModel.TryPickTrajectoryPoint(e, model.TrajectoryFrames, out var frame))
+                return;
+
+            string frameNumber = $"{frame.SegmentIndex}:{frame.ImageIndex}";
+            System.Windows.Controls.DataGrid currentGrid = ngResultTab.IsSelected ? ngResultDataGrid : _2DResultDataGrid;
+            int preferredCamera = currentGrid.Columns.IndexOf(currentGrid.CurrentColumn);
+            var cell = new DataGridCellInfo();
+            foreach (ImageResultRecord row in _2DResultDataGrid.Items)
+            {
+                for (int cameraIndex = 0; cameraIndex < _2DResultDataGrid.Columns.Count; cameraIndex++)
+                {
+                    var column = _2DResultDataGrid.Columns[cameraIndex];
+                    if (column.Visibility != Visibility.Visible || GetImageListFrameNumber(row, cameraIndex) != frameNumber)
+                        continue;
+                    if (!cell.IsValid || cameraIndex == preferredCamera)
+                        cell = new DataGridCellInfo(row, column);
+                }
+                if (cell.IsValid && _2DResultDataGrid.Columns.IndexOf(cell.Column) == preferredCamera)
+                    break;
+            }
+            if (!cell.IsValid)
+                return;
+
+            pictureListTab.IsSelected = true;
+            _2DResultDataGrid.ScrollIntoView(cell.Item, cell.Column);
+            _2DResultDataGrid.SelectedCells.Clear();
+            _2DResultDataGrid.CurrentCell = cell;
+            if (!_2DResultDataGrid.SelectedCells.Contains(cell))
+                _2DResultDataGrid.SelectedCells.Add(cell);
+            e.Handled = true;
+        }
+
+        /// <summary>读取图片列表在指定相机列的段内帧号，统一图上点选和表格点选的列解释。</summary>
+        /// <param name="row">图片列表的一行，包含各相机的图片编号。</param>
+        /// <param name="cameraIndex">按列定义顺序的相机索引，0 至 3 分别对应 Cam1 至 Cam4。</param>
+        /// <returns>已有图片的编号格式为“段索引:帧索引”；空单元格或未知相机返回空值。</returns>
+        private static string GetImageListFrameNumber(ImageResultRecord row, int cameraIndex)
+        {
+            switch (cameraIndex)
+            {
+                case 0: return row.Cam1;
+                case 1: return row.Cam2;
+                case 2: return row.Cam3;
+                case 3: return row.Cam4;
+                default: return null;
+            }
+        }
+
         /// <summary>从原图片列表选中的单元格解析相机、检测段和段内帧号，显示相应的二维检测结果。</summary>
         /// <param name="sender">原图片结果表格。</param>
         /// <param name="e">单元格选择变更事件；空位置没有可回看的帧。</param>
@@ -625,16 +683,8 @@ namespace _3DLaserGlueInspection
             if (e.AddedCells.Count == 0 || !(e.AddedCells[0].Item is ImageResultRecord row))
                 return;
 
-            int cameraIndex = e.AddedCells[0].Column.DisplayIndex;
-            string frameNumber;
-            switch (cameraIndex)
-            {
-                case 0: frameNumber = row.Cam1; break;
-                case 1: frameNumber = row.Cam2; break;
-                case 2: frameNumber = row.Cam3; break;
-                case 3: frameNumber = row.Cam4; break;
-                default: return;
-            }
+            int cameraIndex = _2DResultDataGrid.Columns.IndexOf(e.AddedCells[0].Column);
+            string frameNumber = GetImageListFrameNumber(row, cameraIndex);
 
             var indices = frameNumber?.Split(':');
             if (indices?.Length == 2 && int.TryParse(indices[0], out int segmentIndex)
@@ -691,6 +741,17 @@ namespace _3DLaserGlueInspection
                 if (ngImageKey.HasValue && ngImageKey.Value != imageKey)
                     return;
 
+                // 轨迹点先于轮廓回放独立更新，缺少轮廓的帧也能正确移动黄点。
+                hWindowModel.RemoveChildren(model.showCheckPoint);
+                model.showCheckPoint = null;
+                var segmentPoints = model.glue2DCheckPoint[cameraKey][segmentIndex];
+                bool hasPoint;
+                System.Windows.Point point;
+                lock (segmentPoints)
+                    hasPoint = segmentPoints.TryGetValue(imageKey, out point);
+                if (hasPoint)
+                    model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
+
                 model.outLineDict[cameraKey][segmentIndex].TryGetValue(imageKey, out Mat contour);
                 if (contour == null && !ngImageKey.HasValue)
                 {
@@ -726,10 +787,6 @@ namespace _3DLaserGlueInspection
                     hWindowControl.SetImageSource(null);
                     return;
                 }
-
-                hWindowModel.RemoveChildren(model.showCheckPoint);
-                if (model.glue2DCheckPoint[cameraKey][segmentIndex].TryGetValue(imageKey, out System.Windows.Point point))
-                    model.showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
             }
             catch (Exception ex)
             {

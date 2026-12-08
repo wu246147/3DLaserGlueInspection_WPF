@@ -937,6 +937,12 @@
   <data name="ShowImage" xml:space="preserve">
     <value>显示图片</value>
   </data>
+  <data name="ShowOffsetX" xml:space="preserve">
+    <value>X 偏移 (mm)</value>
+  </data>
+  <data name="ShowOffsetY" xml:space="preserve">
+    <value>Y 偏移 (mm)</value>
+  </data>
   <data name="ShowRange" xml:space="preserve">
     <value>显示范围</value>
   </data>

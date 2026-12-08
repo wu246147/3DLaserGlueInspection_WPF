@@ -212,6 +212,7 @@ namespace _3DLaserGlueInspection
         string robotCommunicationLabelColor = "Gray";
         string camCommunicationLabelColor = "Gray";
         string softwareRunLabelColor = "Gray";
+        string jobSwitchLabelColor = "Gray";
 
         string buttonRunContent = _3DLaserGlueInspection.Resources.LanguageDict.Start;
         string buttonRunTag = "\ue658";
@@ -288,6 +289,18 @@ namespace _3DLaserGlueInspection
         public string robotCommunicationLabelColorControl { get { return robotCommunicationLabelColor; } set { robotCommunicationLabelColor = value; this.DoNotify(); } }
         public string camCommunicationLabelColorControl { get { return camCommunicationLabelColor; } set { camCommunicationLabelColor = value; this.DoNotify(); } }
         public string softwareRunLabelColorControl { get { return softwareRunLabelColor; } set { softwareRunLabelColor = value; this.DoNotify(); } }
+
+        /// <summary>运行按钮右侧作业指示灯的背景颜色，灰色表示空闲，浅绿色表示已收到切换作业信号。</summary>
+        /// <remarks>由检测主线程按信号更新，设值后通过属性通知刷新主窗口的 WPF 绑定。</remarks>
+        public string jobSwitchLabelColorControl
+        {
+            get { return jobSwitchLabelColor; }
+            set
+            {
+                jobSwitchLabelColor = value;
+                this.DoNotify();
+            }
+        }
 
         public string buttonRunContentControl { get { return buttonRunContent; } set { buttonRunContent = value; this.DoNotify(); } }
         public string buttonRunTagControl { get { return buttonRunTag; } set { buttonRunTag = value; this.DoNotify(); } }

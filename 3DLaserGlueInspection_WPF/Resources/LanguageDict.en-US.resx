@@ -940,6 +940,12 @@ Cloud</value>
   <data name="ShowImage" xml:space="preserve">
     <value>Show Image</value>
   </data>
+  <data name="ShowOffsetX" xml:space="preserve">
+    <value>X Offset (mm)</value>
+  </data>
+  <data name="ShowOffsetY" xml:space="preserve">
+    <value>Y Offset (mm)</value>
+  </data>
   <data name="ShowRange" xml:space="preserve">
     <value>Show Range</value>
   </data>

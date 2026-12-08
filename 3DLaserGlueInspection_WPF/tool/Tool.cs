@@ -866,6 +866,17 @@ namespace _3DLaserGlueInspection
 
 
 
+        /// <summary>创建二维轮廓的黑色底图，按检测段的显示偏移绘制点集。</summary>
+        /// <param name="showWidth">结果画布宽度，单位为毫米。</param>
+        /// <param name="showHeight">结果画布高度，单位为毫米。</param>
+        /// <param name="cutSet">当前检测段，提供毫米换算倍数及横、纵显示偏移。</param>
+        /// <param name="hXLDCont10mm">待绘制的两列轮廓点矩阵，坐标使用画布像素，矩阵由调用方持有。</param>
+        /// <param name="imageControl">接收底图和轮廓点的非空图像控件。</param>
+        /// <param name="showing">同一控件的绘制标志，正在绘制时跳过本次请求。</param>
+        /// <param name="olockShow">同一控件共享的绘制锁，调用期间须有效。</param>
+        /// <param name="offsetX">调用方附加的水平像素偏移，默认零，叠加在段配置的偏移上。</param>
+        /// <param name="offsetY">调用方附加的垂直像素偏移，默认零，叠加在段配置的偏移上。</param>
+        /// <remarks>在控件所属的 UI 线程调用；仅移动绘制坐标，临时底图在方法内释放，绘制异常在界面显示。</remarks>
         public static void ShowImageData(int showWidth, int showHeight, CutSet cutSet, Mat hXLDCont10mm, ref ImageControl2 imageControl,ref bool showing, ref object olockShow, double offsetX = 0, double offsetY = 0)
         {
             if (!showing)
@@ -875,6 +886,8 @@ namespace _3DLaserGlueInspection
                 {
                     lock (olockShow)
                     {
+                        offsetX += cutSet.ShowOffsetX * cutSet.scaleSize;
+                        offsetY += cutSet.ShowOffsetY * cutSet.scaleSize;
                         using (Mat mat = Mat.Zeros((int)(showHeight * cutSet.scaleSize), (int)(showWidth * cutSet.scaleSize), MatType.CV_8UC3))
                         {
                             imageControl.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(mat));
@@ -1032,7 +1045,7 @@ namespace _3DLaserGlueInspection
         /// <summary>按本帧检测配置生成轮廓、区域、判定文字和诊断标记，由接收方把叠加项画到界面或文件。</summary>
         /// <param name="showWidth">画布物理宽度，单位为毫米。</param>
         /// <param name="showHeight">画布物理高度，单位为毫米。</param>
-        /// <param name="cutSet">检测段配置，用于从毫米换算到画布坐标。</param>
+        /// <param name="cutSet">检测段配置，提供毫米换算倍数及横、纵显示偏移。</param>
         /// <param name="set">本帧对齐后的检测配置和阈值。</param>
         /// <param name="hXLDCont10mm">本帧轮廓点，可为空。</param>
         /// <param name="hRegion">本帧胶区域点，可为空。</param>
@@ -1043,14 +1056,17 @@ namespace _3DLaserGlueInspection
         /// <param name="drawLine">接收折线点集、颜色及线宽的绘制方法。</param>
         /// <param name="drawPolygon">接收多边形点集、颜色及是否填充的绘制方法。</param>
         /// <param name="drawText">接收文字、颜色和画布横纵坐标的绘制方法。</param>
-        /// <param name="offsetX">画布水平偏移，单位为画布像素。</param>
-        /// <param name="offsetY">画布垂直偏移，单位为画布像素。</param>
-        /// <remarks>同步调用绘制方法。输入矩阵只读并由调用方持有，不在此方法中释放。</remarks>
+        /// <param name="offsetX">调用方附加的水平像素偏移，叠加在段配置的偏移上。</param>
+        /// <param name="offsetY">调用方附加的垂直像素偏移，叠加在段配置的偏移上。</param>
+        /// <remarks>同步绘制。轮廓以及绑定在轮廓上的标记一起偏移，固定在角落的判定文字仍以画布为准。输入矩阵只读并由调用方持有。</remarks>
         private static void DrawInspectionResult(int showWidth, int showHeight, CutSet cutSet, ImageSet set, Mat hXLDCont10mm,
             Mat hRegion, Mat hRegionSmallestRectangle2, Data data, BResult bResult,
             Action<IEnumerable<System.Windows.Point>, Color, double> drawPoints, Action<PointCollection, Color, int> drawLine,
             Action<PointCollection, Color, bool> drawPolygon, Action<string, Color, int, int> drawText, double offsetX, double offsetY)
         {
+            offsetX += cutSet.ShowOffsetX * cutSet.scaleSize;
+            offsetY += cutSet.ShowOffsetY * cutSet.scaleSize;
+
             if (!bResult.Result && (hXLDCont10mm == null || hXLDCont10mm.Rows == 0))
             {
                 // 提取轮廓失败时，单项判定可能仍为初始值，直接显示本帧 NG 及原因。

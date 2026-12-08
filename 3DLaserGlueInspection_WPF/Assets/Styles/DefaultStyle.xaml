@@ -179,6 +179,54 @@
         </Style.Triggers>-->
         
     </Style>
+    <SolidColorBrush x:Key="ImageListSelectionBackground" Color="#FF07162E" />
+    <SolidColorBrush x:Key="ImageListSelectionBorder" Color="#FF6AB7FF" />
+
+    <!-- 选中态仅与选择状态关联，二维图区保留焦点时也高亮对应位置。 -->
+    <Style x:Key="ImageListCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource DataGridCellStyle}">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{StaticResource ImageListSelectionBackground}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ImageListSelectionBorder}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ImageListItemStyle" TargetType="ListBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="3,1" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="#206AB7FF" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{StaticResource ImageListSelectionBackground}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ImageListSelectionBorder}" />
+                <Setter Property="Foreground" Value="White" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.6" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <Style  TargetType="DataGridRow" x:Key="LogDataGridRowStyle">
         <Setter Property="Background" Value="#F2F2F2"/>
         <Setter Property="Height" Value="25"/>

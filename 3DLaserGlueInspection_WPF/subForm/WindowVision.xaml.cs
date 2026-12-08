@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -112,8 +113,18 @@ namespace _3DLaserGlueInspection.subForm
         RectData[] baseLineDragRegions;
         bool isUpdatingRoiControls;
 
+        /// <summary>显示方式下拉框中“当前位置2D”的固定索引。</summary>
+        private const int TrajectoryPositionView = 5;
 
-        /// <summary>创建视觉参数窗口，初始化原图 ROI 编辑事件、参数复制菜单及控件初始状态。</summary>
+        /// <summary>当前检测段和相机已绘制的轨迹点，图像像素坐标与固定参数 ID 一一关联，仅在 UI 线程访问。</summary>
+        private readonly List<(System.Windows.Point Position, int Item)> visionTrajectoryPoints
+            = new List<(System.Windows.Point Position, int Item)>();
+
+        /// <summary>图上点选同步切换列表期间为 true，刷新黄点时保留已经绘制的底图、轨迹和视口。</summary>
+        private bool selectingTrajectoryPoint;
+
+
+        /// <summary>创建视觉参数窗口，初始化原图 ROI 编辑、二维轨迹点选、参数复制菜单及控件初始状态。</summary>
         /// <remarks>必须在 WPF UI 线程创建；窗口关闭时由原有生命周期逻辑释放其持有的图像和点云。</remarks>
         public WindowVision()
         {
@@ -121,6 +132,7 @@ namespace _3DLaserGlueInspection.subForm
             InitializeGlueRoiControls();
             hWindowModel.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler(BaseLineMouseDown), true);
             hWindowModel.AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler(BaseLineMouseUp), true);
+            hWindowModel.PreviewMouseLeftButtonUp += VisionTrajectory_MouseLeftButtonUp;
             var resetBaseLineMenu = new System.Windows.Controls.ContextMenu();
             var resetBaseLineItem = new System.Windows.Controls.MenuItem
             {
@@ -502,6 +514,48 @@ namespace _3DLaserGlueInspection.subForm
                 consecutiveNGCountNumericUpDown.Text = cutSet.consecutiveNGCount.ToString();
             }
         }
+
+        /// <summary>将有效的 X、Y 显示偏移写入当前检测段，并在已有轮廓或涂胶结果时直接重绘。</summary>
+        /// <param name="sender">触发编辑的二维偏移输入框，两个输入框按同一组偏移读取。</param>
+        /// <param name="e">WPF 文本变更事件，保留其原有处理状态。</param>
+        /// <remarks>在 UI 线程调用；支持按当前区域格式输入带符号的毫米值，无法换算成可表示像素坐标的输入保留上次有效值。修改标记为待保存，重绘使用已有检测数据。</remarks>
+        private void ShowOffset_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (cutSet == null || cutSetListBox.SelectedIndex < 0)
+                return;
+
+            // 绘图标注使用整数像素位置，限制换算后的偏移量，避免数值溢出。
+            double limit = int.MaxValue / Math.Max(1.0, cutSet.scaleSize);
+            if (!double.TryParse(showOffsetXTextBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double x)
+                || !double.TryParse(showOffsetYTextBox.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out double y)
+                || !(Math.Abs(x) <= limit && Math.Abs(y) <= limit)
+                || (cutSet.ShowOffsetX == x && cutSet.ShowOffsetY == y))
+                return;
+
+            cutSet.ShowOffsetX = x;
+            cutSet.ShowOffsetY = y;
+            isAlter = true;
+
+            if (selectPictureListBox.SelectedIndex >= 0
+                && (showImageComboBox.SelectedIndex == 1 || showImageComboBox.SelectedIndex == 3))
+                showImageComboBox_SelectionChanged(null, null);
+        }
+
+        /// <summary>结束偏移编辑时，以当前检测段保存的有效毫米值回填失焦的输入框。</summary>
+        /// <param name="sender">失去焦点的 X 或 Y 偏移输入框。</param>
+        /// <param name="e">WPF 焦点事件，保留其原有处理状态。</param>
+        /// <remarks>在 UI 线程调用；空白或尚未输入完整的数字恢复为上次有效值。</remarks>
+        private void ShowOffset_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (cutSet == null || cutSetListBox.SelectedIndex < 0)
+                return;
+
+            if (sender == showOffsetXTextBox)
+                showOffsetXTextBox.Text = cutSet.ShowOffsetX.ToString("R", CultureInfo.CurrentCulture);
+            else if (sender == showOffsetYTextBox)
+                showOffsetYTextBox.Text = cutSet.ShowOffsetY.ToString("R", CultureInfo.CurrentCulture);
+        }
+
         private void finishCreatePolylineEven(PointCollection drawPoints)
         {
             var XLDData = set.XLDDatas[cutSetListBox.SelectedIndex];
@@ -911,7 +965,7 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
-        /// <summary>订阅当前参数控件变化，包括独立涂胶 ROI 启用事件，使编辑写入当前图片参数。</summary>
+        /// <summary>订阅当前段的显示偏移及逐图参数控件变化，使编辑写入对应的检测段或图片参数。</summary>
         /// <remarks>仅在 UI 线程且参数回填完成后调用；与 UnLoadUpData 配对，避免切换图片时误写其他帧。</remarks>
         void LoadUpData()
         {
@@ -928,6 +982,8 @@ namespace _3DLaserGlueInspection.subForm
             imageCountNumericUpDown.TextChanged += numericUpDownImageNumUpData;
             showWidthNumericUpDown.TextChanged += UpData;
             showHeightNumericUpDown.TextChanged += UpData;
+            showOffsetXTextBox.TextChanged += ShowOffset_TextChanged;
+            showOffsetYTextBox.TextChanged += ShowOffset_TextChanged;
             colorLimitMaxNumericUpDown.TextChanged += UpData;
             colorLimitMinNumericUpDown.TextChanged += UpData;
             identificationSizeNumericUpDown.TextChanged += UpData;
@@ -1018,7 +1074,7 @@ namespace _3DLaserGlueInspection.subForm
 
 
         }
-        /// <summary>解除当前参数控件的变化订阅，包括独立涂胶 ROI，避免回填期间触发配置修改。</summary>
+        /// <summary>解除当前段的显示偏移及逐图参数控件变化订阅，避免回填期间触发配置修改。</summary>
         /// <remarks>仅在 UI 线程、切换图片参数前调用；不释放图像，也不清除参数。</remarks>
         void UnLoadUpData()
         {
@@ -1035,6 +1091,8 @@ namespace _3DLaserGlueInspection.subForm
             imageCountNumericUpDown.TextChanged -= numericUpDownImageNumUpData;
             showWidthNumericUpDown.TextChanged -= UpData;
             showHeightNumericUpDown.TextChanged -= UpData;
+            showOffsetXTextBox.TextChanged -= ShowOffset_TextChanged;
+            showOffsetYTextBox.TextChanged -= ShowOffset_TextChanged;
             colorLimitMaxNumericUpDown.TextChanged -= UpData;
             colorLimitMinNumericUpDown.TextChanged -= UpData;
             identificationSizeNumericUpDown.TextChanged -= UpData;
@@ -1260,6 +1318,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <summary>
         /// 在相机或参数位置变化后，保存原参数的拖动框，再按临时映射加载实际图片和位姿。
         /// 参数加载独立于采集图像和机器人位姿，保证未加载采集数据时也能显示及保存移动后的图片参数。
+        /// 二维位置视图由自己的刷新流程处理，即使选中行暂缺原图也保留底图用于浏览。
         /// </summary>
         /// <remarks>
         /// 必须在 UI 线程调用；会更新当前图像和参数引用、控件事件订阅及显示框。
@@ -1533,7 +1592,8 @@ namespace _3DLaserGlueInspection.subForm
 
             if (!existImage)
             {
-                hWindowModel.Clear();
+                if (showImageComboBox.SelectedIndex != TrajectoryPositionView)
+                    hWindowModel.Clear();
                 hImage = null;
             }
             if (!showPara)
@@ -1558,6 +1618,12 @@ namespace _3DLaserGlueInspection.subForm
             {
                 showImageComboBox.SelectedIndex = -1;
                 showImageComboBox.SelectedIndex = 0;
+            }
+            else if (showImageComboboxIndex == TrajectoryPositionView)
+            {
+                // 图上点选在列表事件结束后统一移动黄点，避免重复刷新或重置显示方式。
+                if (!selectingTrajectoryPoint)
+                    ShowTrajectoryLocation();
             }
             else
             {
@@ -1777,6 +1843,10 @@ namespace _3DLaserGlueInspection.subForm
             SelectedCamAndImage();
         }
 
+        /// <summary>切换当前检测段，按相机组刷新相机选择项，并回填显示、胶长和图片位置等段参数。</summary>
+        /// <param name="sender">检测段列表，不读取其事件发送实例。</param>
+        /// <param name="e">检测段选择变化事件，不修改事件标记。</param>
+        /// <remarks>在 UI 线程调用；回填段参数时暂停写回订阅，避免覆盖新选中段的配置。</remarks>
         private void cutSetListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             selectPictureListBox.SelectedIndex = -1;
@@ -1818,6 +1888,8 @@ namespace _3DLaserGlueInspection.subForm
 
                     showWidthNumericUpDown.Text = cutSet.ShowWidth.ToString();
                     showHeightNumericUpDown.Text = cutSet.ShowHeight.ToString();
+                    showOffsetXTextBox.Text = cutSet.ShowOffsetX.ToString("R", CultureInfo.CurrentCulture);
+                    showOffsetYTextBox.Text = cutSet.ShowOffsetY.ToString("R", CultureInfo.CurrentCulture);
                     colorLimitMaxNumericUpDown.Text = cutSet.ShowColorMax.ToString();
                     colorLimitMinNumericUpDown.Text = cutSet.ShowColorMin.ToString();
                     identificationSizeNumericUpDown.Text = cutSet.Size.ToString();
@@ -2375,15 +2447,56 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
-        /// <summary>显示当前原图并按各自显示开关恢复裁剪框、蓝色涂胶框和基准框。</summary>
+        /// <summary>显示当前仿真原图，绑定这张图对应的相机标定，并按各自开关恢复裁剪框、涂胶框和基准框。</summary>
         /// <remarks>仅在 UI 线程调用；图像由 Images 集合持有，本方法不释放或修改图像。</remarks>
         private void ShowOriginalImage()
         {
             if (hImage == null || hImage.IsDisposed || hImage.Empty()) return;
+            string calibrationGroup = CamParamName;
+            string cameraKey = camKey;
             hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(hImage).Clone());
+            // 保存位图所属的相机，避免选图失败时使用新选中的相机标定计算旧图。
+            hWindowModel.GetPixelInfoSuffix = point => GetSimulationImagePointInfo(point, calibrationGroup, cameraKey);
             RefreshRoiRegion();
             RefreshCorrectionBaseLineRegions();
             RefreshGlueRoiRegion();
+        }
+
+        /// <summary>
+        /// 为仿真图像的点击像素读取对应相机标定并计算涂胶中心坐标系的 Z 值。
+        /// 图像坐标先加上相机采集偏移，以匹配标定使用的整幅传感器坐标。
+        /// </summary>
+        /// <param name="imagePoint">当前位图内的点击坐标，原点为位图左上角，单位为像素，可包含小数。</param>
+        /// <param name="calibrationGroup">显示该位图时的标定组名称，未设置时无法计算。</param>
+        /// <param name="cameraKey">拍摄该位图的相机键，例如 Cam1，未设置时无法计算。</param>
+        /// <returns>信息栏后缀，成功时显示毫米值，缺少标定或转换失败时显示 z:--，其他视图返回空字符串。</returns>
+        /// <remarks>由图像控件在 UI 线程调用。同步读取标定矩阵，加载原生库失败时记录异常供排查。</remarks>
+        private string GetSimulationImagePointInfo(System.Windows.Point imagePoint, string calibrationGroup, string cameraKey)
+        {
+            if (showImageComboBox.SelectedIndex != 0)
+                return string.Empty;
+
+            const string unavailable = "  z:--";
+            if (calibrationGroup == null || cameraKey == null
+                || !Params.Param.TryGetValue(calibrationGroup, out var cameraSettings) || !cameraSettings.TryGetValue(cameraKey, out var camera)
+                || !Params.CamPar.TryGetValue(calibrationGroup, out var intrinsics) || !intrinsics.TryGetValue(cameraKey, out var intrinsic)
+                || !Params.LightToCam.TryGetValue(calibrationGroup, out var laserPlanes) || !laserPlanes.TryGetValue(cameraKey, out var lightToCam)
+                || !Params.CamToCam1.TryGetValue(calibrationGroup, out var camerasToCam1) || !camerasToCam1.TryGetValue(cameraKey, out var camToCam1)
+                || !Params.CenterToCam1.TryGetValue(calibrationGroup, out var centersToCam1) || !centersToCam1.TryGetValue(cameraKey, out var centerToCam1))
+                return unavailable;
+
+            try
+            {
+                if (Vision.TryGetImagePointCenterZ(imagePoint.X + camera.OffsetX, imagePoint.Y + camera.OffsetY,
+                    intrinsic, lightToCam, camToCam1, centerToCam1, out double centerZ))
+                    return $"  z:{centerZ * 1000:F3} mm";
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException
+                || ex is BadImageFormatException || ex is OpenCvSharpException)
+            {
+                Trace.TraceWarning($"标定组 {calibrationGroup} 中相机 {cameraKey} 的图像点转换到中心坐标系失败：{ex}");
+            }
+            return unavailable;
         }
 
         private void showRangeCheck_Checked(object sender, RoutedEventArgs e)
@@ -2680,7 +2793,7 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>按显示设置的参数 ID 范围取得映射后位姿，并显示已标定的二维检测轨迹。</summary>
+        /// <summary>核对显示范围内的位姿及二维标定，进入可点选的二维位置视图。</summary>
         /// <param name="sender">轨迹显示按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>UI 线程调用；范围缺少实际图片或提取位姿时提示并终止。</remarks>
@@ -2726,13 +2839,14 @@ namespace _3DLaserGlueInspection.subForm
                         //{
                         //    System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoImageSet);
                         //}
-                        if (!CamCenter3DPoseDict.ContainsKey(camKey))
+                        string trajectoryCamera = $"Cam{selectCamListBox.SelectedIndex + 1}";
+                        if (!CamCenter3DPoseDict.ContainsKey(trajectoryCamera))
                         {
                             System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.ThreeDTrackEmptyRunFirst);
                             return;
                         }
 
-                        if (!TryLoadAlignedPoseRange(cutSetListBox.SelectedIndex, camKey)) return;
+                        if (!TryLoadAlignedPoseRange(cutSetListBox.SelectedIndex, trajectoryCamera)) return;
 
                         if (pose3D.Count == 0)
                         {
@@ -2750,36 +2864,10 @@ namespace _3DLaserGlueInspection.subForm
                         for (int i = 0; i < results.Count; i++)
                             Console.WriteLine($"({pose3D[i][0]:F2}, {pose3D[i][1]:F2},{pose3D[i][2]:F2}, {results[i][0]:F2},{results[i][1]:F2})");
 
-                        //切换到2d画面
-                        showImageComboBox.SelectedIndex = 0;
-
-                        if (!set.image.Empty())
-                        {
-                            hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(set.image));
-                            //绘制轨迹
-                            if (results.Count > 0)
-                            {
-                                PointCollection points = new PointCollection();
-                                for (int i = 0; i < results.Count; i++)
-                                {
-                                    System.Windows.Point point = new System.Windows.Point();
-                                    point.X = results[i][0];
-                                    point.Y = results[i][1];
-                                    points.Add(point);
-
-                                }
-                                hWindowModel.AddPoints(points, Colors.Blue);
-                                //hWindowModel.AddPolyline(points, Colors.Red);
-                            }
-                            else
-                            {
-                                System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoTrajectorySet);
-                            }
-                        }
+                        if (results.Count == 0)
+                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoTrajectorySet);
                         else
-                        {
-                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoImageSet);
-                        }
+                            OpenTrajectoryLocationView();
 
 
                     }
@@ -2927,12 +3015,22 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>切换当前参数位置的显示方式，原始时间戳按本批映射的图片 ID 读取，检测结果叠加本帧基准拟合点分类。</summary>
+        /// <summary>切换当前参数位置的显示方式；在二维位置视图中由映射后的图片位姿绘制可点选轨迹。</summary>
         /// <param name="sender">显示方式选择控件，不读取其实例。</param>
         /// <param name="e">选择变化事件，不修改事件标记。</param>
-        /// <remarks>在 UI 线程更新二维、三维显示；依赖图片的位置显示在缺图时清空，不沿用旧图。</remarks>
+        /// <remarks>在 UI 线程更新二维、三维显示并清空上一个视图的像素信息；当前位姿缺图时，二维位置视图仍可浏览其余可用帧。</remarks>
         private void showImageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (hWindowModel != null)
+                hWindowModel.infoLabel.Content = string.Empty;
+
+            if (showImageComboBox.SelectedIndex == TrajectoryPositionView)
+            {
+                SaveOriginalImageRegions(true);
+                ShowTrajectoryLocation();
+                return;
+            }
+
             if (cutSetListBox.SelectedIndex < 0 || selectCamListBox.SelectedIndex < 0 || selectPictureListBox.SelectedIndex < 0 || robotPoseKeys.Count < 0)
             {
                 return;
@@ -2944,7 +3042,7 @@ namespace _3DLaserGlueInspection.subForm
             }
 
             int actualImageId = GetAlignedImageId(cutSetListBox.SelectedIndex, selectCamListBox.SelectedIndex, selectPictureListBox.SelectedIndex);
-            if ((showImageComboBox.SelectedIndex == 4 || showImageComboBox.SelectedIndex == 5) && actualImageId < 0)
+            if (showImageComboBox.SelectedIndex == 4 && actualImageId < 0)
             {
                 hWindowModel.Clear();
                 return;
@@ -3278,194 +3376,145 @@ namespace _3DLaserGlueInspection.subForm
 
                     break;
 
-                case 5:
-                    if (!set.image.Empty())
-                    {
-                        hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(set.image));
-
-
-                        // 显示当前位置
-                        if (!set.mapper.isCalib())
-                        {
-                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.TrajectoryNotMappedSetFirst);
-                            return;
-                        }
-                        long imageKey = ImageKeys[cutSetListBox.SelectedIndex][camKey][actualImageId];
-
-                        getRobotPose(imageKey,out currentRobotPose);
-
-                        if (robotPoseValues.Count > 0)
-                        {
-                            _3DShowControl.RefreshOn(100, true);
-
-                            //显示机器人轨迹
-                            Mat Cam1ToTool = new Mat();
-                            Mat Cam1ToBase = new Mat();
-                            Mat CamToTool = new Mat();
-                            Mat CamToBase = new Mat();
-                            if (CamParamName == null || camKey == null
-                             || !Params.Param.TryGetValue(CamParamName, out var camParams) || !camParams.TryGetValue(camKey, out var camParam)
-                             || !Params.CamPar.TryGetValue(CamParamName, out var hCamPars) || !hCamPars.TryGetValue(camKey, out var hCamPar)
-                             || !Params.LightInCam.TryGetValue(CamParamName, out var LightInCams) || !LightInCams.TryGetValue(camKey, out var LightInCam)
-                             || !Params.LightToCam.TryGetValue(CamParamName, out var LightToCams) || !LightToCams.TryGetValue(camKey, out var LightToCam)
-                             || !Params.CamToCam1.TryGetValue(CamParamName, out var CamToCam1s) || !CamToCam1s.TryGetValue(camKey, out var CamToCam1)
-                             || !Params.CenterToCam1.TryGetValue(CamParamName, out var CenterToCam1s) || !CenterToCam1s.TryGetValue(camKey, out var CenterToCam1))
-
-                            {
-                                System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoCameraParameters);
-                                return;
-                            }
-
-                            if (!TryGetCurrentCameraHandEyeType(out CameraHandEyeType handEyeType)
-                                || !ValidateCurrentCameraRobotPoseFormat(handEyeType))
-                            {
-                                return;
-                            }
-                            if (handEyeType == CameraHandEyeType.SevenAxis && currentRobotPose == null)
-                            {
-                                System.Windows.Forms.MessageBox.Show("The current image has no valid robot pose containing R7.");
-                                return;
-                            }
-
-                            //根据情况提取手眼标定参数
-                            double row = 0, col = 0,angle = 0;
-
-                            if (handEyeType == CameraHandEyeType.EyeInHand)
-                            {
-                                if (!Params.Cam1ToTool.TryGetValue(CamParamName, out var CamToTools) || !CamToTools.TryGetValue(camKey, out Cam1ToTool))
-                                {
-                                    System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara + $":Cam1ToTool");
-                                    return;
-                                }
-                                Cam1ToTool = Params.Cam1ToTool[CamParamName][camKey];
-                                CamToTool = Cam1ToTool * CamToCam1;
-                            }
-                            else if (handEyeType == CameraHandEyeType.SevenAxis)
-                            {
-                                if (!TryPredictSevenAxisCam1ToBase(CamParamName, camKey, currentRobotPose.R7, out Cam1ToBase))
-                                    return;
-                                CamToBase = Cam1ToBase * CamToCam1;
-                            }
-                            else
-                            {
-                                if (!Params.Cam1ToBase.TryGetValue(CamParamName, out var Cam1ToBases) || !Cam1ToBases.TryGetValue(camKey, out Cam1ToBase))
-                                {
-                                    System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara + $":Cam1ToBase");
-                                    return;
-                                }
-                                //眼在手外，求Cam1ToTool,需要机器人pose才可以完成转换
-                                Cam1ToBase = Params.Cam1ToBase[CamParamName][camKey];
-                                CamToBase = Cam1ToBase * CamToCam1;
-
-                            }
-
-                            Wpf_Replace_halcon.PoseParameters CamCenter3DPose = new PoseParameters();
-                            //转为机器人坐标
-                            if (handEyeType == CameraHandEyeType.EyeInHand)
-                            {
-                                //改为添加相机中心的坐标
-                                Mat ToolToBase = new Mat();
-                                Mat CenterToBase = new Mat();
-                                PoseParameters centerInBase = new PoseParameters();
-                                Vision.poseToHomMat3d(currentRobotPose.PoseType, currentRobotPose.x, currentRobotPose.y, currentRobotPose.z, currentRobotPose.rx, currentRobotPose.ry, currentRobotPose.rz, ToolToBase.CvPtr);
-                                CenterToBase = ToolToBase * Cam1ToTool * CenterToCam1;
-                                centerInBase.PoseType = 2;
-                                Vision.HomMat3dToPose(centerInBase.PoseType, out double centerX, out double centerY, out double centerZ, out double centerRX, out double centerRY, out double centerRZ, CenterToBase.CvPtr);
-                                centerInBase.x = centerX;
-                                centerInBase.y = centerY;
-                                centerInBase.z = centerZ;
-                                centerInBase.rx = centerRX;
-                                centerInBase.ry = centerRY;
-                                centerInBase.rz = centerRZ;
-
-                                CamCenter3DPose = centerInBase;
-                            }
-                            else
-                            {
-                                //也改为添加相机中心的坐标，但是这里是法兰盘的坐标系
-                                PoseParameters BaseInTool = Vision.PoseInv(currentRobotPose);
-                                Mat BaseToTool = new Mat();
-                                PoseParameters centerInTool = new PoseParameters();
-                                Vision.poseToHomMat3d(BaseInTool.PoseType, BaseInTool.x, BaseInTool.y, BaseInTool.z, BaseInTool.rx, BaseInTool.ry, BaseInTool.rz, BaseToTool.CvPtr);
-                                Mat CenterToTool = new Mat();
-                                CenterToTool = BaseToTool * Cam1ToBase * CenterToCam1;
-                                centerInTool.PoseType = 2;
-                                Vision.HomMat3dToPose(centerInTool.PoseType, out double centerX, out double centerY, out double centerZ, out double centerRX, out double centerRY, out double centerRZ, CenterToTool.CvPtr);
-                                centerInTool.x = centerX;
-                                centerInTool.y = centerY;
-                                centerInTool.z = centerZ;
-                                centerInTool.rx = centerRX;
-                                centerInTool.ry = centerRY;
-                                centerInTool.rz = centerRZ;
-                                //dictRobotPose.Add(imageKey, centerInTool);
-                                CamCenter3DPose = centerInTool;
-
-
-                            }
-
-                            if (set.mapper.isCalib())
-                            {
-
-                                double[] _3dPose = new double[3] { CamCenter3DPose.x, CamCenter3DPose.y, CamCenter3DPose.z, };
-                                double[] _2dPoint = set.mapper.To2D(_3dPose);
-
-                                row = _2dPoint[1];
-                                col = _2dPoint[0];
-                                angle = 45;
-
-                                //显示检测点坐标
-
-                                hWindowModel.RemoveChildren(showCheckPoint);
-                                System.Windows.Point point = new System.Windows.Point(col, row);
-                                showCheckPoint = hWindowModel.AddCircle(point, 5, Colors.Yellow);
-                            }
-
-
-                        }
-                        else
-                        {
-                            //显示数据不存在机器人姿态
-                        }
-                    }
-
-                    else
-                    {
-                        System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoImageSet);
-                    }
-                   
-
-                    break;
-
-
             }
+        }
+
+        /// <summary>在二维位置视图中选中命中的固定参数行，通过原列表流程加载实际图片和参数。</summary>
+        /// <param name="sender">设置界面的二维轨迹控件，不读取其实例。</param>
+        /// <param name="e">左键释放事件，成功定位列表项时标记为已处理。</param>
+        /// <remarks>仅在 UI 线程调用。列表同步触发选择事件，当前调用期间允许刷新黄点且保留视口。自动测试或范围矫正时不接受点选。</remarks>
+        private void VisionTrajectory_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (showImageComboBox.SelectedIndex != TrajectoryPositionView || isAuto || isCorrectingRange
+                || !selectPictureListBox.IsEnabled
+                || !hWindowModel.TryPickTrajectoryPoint(e, visionTrajectoryPoints, out int parameterId)
+                || parameterId < 0 || parameterId >= selectPictureListBox.Items.Count)
+                return;
+
+            selectingTrajectoryPoint = true;
+            try
+            {
+                selectPictureListBox.SelectedIndex = parameterId;
+                selectPictureListBox.ScrollIntoView(selectPictureListBox.SelectedItem);
+                ShowTrajectoryLocation();
+            }
+            finally
+            {
+                selectingTrajectoryPoint = false;
+            }
+            e.Handled = true;
+        }
+
+        /// <summary>打开轨迹点选视图，已在该视图时按当前标定和数据重新绘制。</summary>
+        /// <remarks>在 UI 线程调用。首次切换由下拉框选择事件加载，重复打开直接刷新现有视图。</remarks>
+        private void OpenTrajectoryLocationView()
+        {
+            if (showImageComboBox.SelectedIndex == TrajectoryPositionView)
+                ShowTrajectoryLocation();
+            else
+                showImageComboBox.SelectedIndex = TrajectoryPositionView;
+        }
+
+        /// <summary>
+        /// 显示当前检测段及相机的二维位置。按固定参数 ID 找到实际图片，再用当前标定将图片中心位姿投影到二维图。
+        /// 经图上点选切换列表时只移动黄点，连续点选可沿用同一视野。
+        /// </summary>
+        /// <remarks>仅在 UI 线程调用；未标定或缺少底图时清空旧点。显示控件持有转换后的图像，底图矩阵仍由设置持有。</remarks>
+        private void ShowTrajectoryLocation()
+        {
+            Show2DWindow();
+            int segmentIndex = cutSetListBox.SelectedIndex;
+            int cameraIndex = selectCamListBox.SelectedIndex;
+            int selectedParameter = selectPictureListBox.SelectedIndex;
+            hWindowModel.RemoveChildren(showCheckPoint);
+            showCheckPoint = null;
+
+            if (!selectingTrajectoryPoint)
+            {
+                visionTrajectoryPoints.Clear();
+                if (set?.image == null || set.image.IsDisposed || set.image.Empty())
+                {
+                    hWindowModel.SetImageSource(null);
+                    if (set != null)
+                        System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoImageSet);
+                    return;
+                }
+
+                hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(set.image));
+                if (segmentIndex < 0 || segmentIndex >= set.CutSets.Count || cameraIndex < 0)
+                    return;
+                if (!set.mapper.isCalib())
+                {
+                    System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.TrajectoryNotMappedSetFirst);
+                    return;
+                }
+
+                var settings = set.CutSets[segmentIndex];
+                int firstParameter = Math.Max(0, settings.StartImageIndex);
+                int endParameter = Math.Min(selectPictureListBox.Items.Count, settings.EndImageIndex);
+                // 沿用轨迹标定的结束 ID 不包含规则；未配置有效范围时显示当前相机的可用位置。
+                if (endParameter <= firstParameter)
+                {
+                    firstParameter = 0;
+                    endParameter = selectPictureListBox.Items.Count;
+                }
+
+                for (int parameterId = firstParameter; parameterId < endParameter; parameterId++)
+                {
+                    if (TryProjectTrajectoryImage(segmentIndex, cameraIndex, parameterId, out var position, out _))
+                        visionTrajectoryPoints.Add((position, parameterId));
+                }
+
+                if (visionTrajectoryPoints.Count > 0)
+                    hWindowModel.AddPoints(visionTrajectoryPoints.Select(candidate => candidate.Position), Colors.Blue);
+            }
+
+            if (selectedParameter < 0)
+                return;
+            foreach (var candidate in visionTrajectoryPoints)
+            {
+                if (candidate.Item != selectedParameter)
+                    continue;
+                showCheckPoint = hWindowModel.AddCircle(candidate.Position, 5, Colors.Yellow);
+                return;
+            }
+
+            // 手动选中的参数可能在轨迹显示范围外，仍显示该图片原有的黄点。
+            if (TryProjectTrajectoryImage(segmentIndex, cameraIndex, selectedParameter, out var selectedPosition, out string error))
+                showCheckPoint = hWindowModel.AddCircle(selectedPosition, 5, Colors.Yellow);
+            else if (visionTrajectoryPoints.Count == 0 && robotPoseKeys.Count > 0 && !string.IsNullOrEmpty(error))
+                System.Windows.Forms.MessageBox.Show(error);
+        }
+
+        /// <summary>用实际图片的采集位姿和现有轨迹标定，计算黄点和点击候选共用的二维图像坐标。</summary>
+        /// <param name="segmentIndex">当前车型中从零开始的检测段索引。</param>
+        /// <param name="cameraIndex">当前检测段中从零开始的相机索引。</param>
+        /// <param name="parameterId">列表中从零开始的固定参数 ID，先按本批起点偏移换算为实际图片 ID。</param>
+        /// <param name="position">成功时为底图上的列、行坐标，单位为图像像素；失败时为默认值。</param>
+        /// <param name="error">位姿或标定数据不可用时的原因；缺图、投影越界或成功时为空。</param>
+        /// <returns>实际图片有有效位姿且投影点在底图范围内时为 true。</returns>
+        /// <remarks>只在当前车型已标定且底图可用时调用；临时位姿转换矩阵由既有计算函数释放。</remarks>
+        private bool TryProjectTrajectoryImage(int segmentIndex, int cameraIndex, int parameterId,
+            out System.Windows.Point position, out string error)
+        {
+            position = default(System.Windows.Point);
+            error = null;
+            int imageId = GetAlignedImageId(segmentIndex, cameraIndex, parameterId);
+            if (imageId < 0 || !TryGetImageCenterPose(segmentIndex, cameraIndex, imageId, out var center, out error))
+                return false;
+
+            double[] coordinates = set.mapper.To2D(new[] { center.x, center.y, center.z });
+            double col = coordinates[0];
+            double row = coordinates[1];
+            if (!IsFiniteCorrectionValue(col) || !IsFiniteCorrectionValue(row)
+                || col < 0 || col >= set.image.Cols || row < 0 || row >= set.image.Rows)
+                return false;
+
+            position = new System.Windows.Point(col, row);
+            return true;
         }
 
         Dictionary<string, Task> tasks = new Dictionary<string, Task>();//相机-处理任务
-
-        void getRobotPose(long imageKey, out PoseParameters currentRobotPose)
-        {
-            currentRobotPose = new PoseParameters();
-            //获取当前图片的机器人位姿
-            for (int i = 0; i < robotPoseKeys.Count; i++)
-            {
-                if (robotPoseKeys[i] > imageKey)
-                {
-                    if (i > 0)
-                    {
-                        HMatrixTransform.mathHPose(robotPoseValues[i - 1],
-                                            robotPoseValues[i], out currentRobotPose,
-                                            (imageKey - robotPoseKeys[i - 1]) /
-                                            (double)(robotPoseKeys[i] - robotPoseKeys[i - 1])
-                                            );
-                        break;
-                    }
-                    else
-                    {
-                        currentRobotPose = null;
-                    }
-                }
-            }
-        }
         /// <summary>按实际采集顺序提取各段点云，每张图片使用本批映射后的固定参数 ID。</summary>
         /// <param name="sender">点云提取按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
@@ -5415,7 +5464,7 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>按固定参数 ID 的显示起止范围读取实际位姿，执行既有二维轨迹映射标定。</summary>
+        /// <summary>按固定参数 ID 的显示范围读取实际位姿，执行二维轨迹映射标定并打开点选预览。</summary>
         /// <param name="sender">轨迹映射按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>仅在 UI 线程调用；缺图时拒绝不完整标定，成功后沿用既有参数未保存状态。</remarks>
@@ -5502,40 +5551,10 @@ namespace _3DLaserGlueInspection.subForm
                         for (int i = 0; i < results.Count; i++)
                             Console.WriteLine($"({pose3D[i][0]:F2}, {pose3D[i][1]:F2},{pose3D[i][2]:F2}, {results[i][0]:F2},{results[i][1]:F2})");
 
-                        // 显示2d
-
-                        // 显示投影路径
-
-                        //切换到2d画面
-                        showImageComboBox.SelectedIndex = 0;
-
-                        if (!set.image.Empty())
-                        {
-                            hWindowModel.SetImageSource(GlobalVarAndFunc.ConvertMatToBitmapImage(set.image));
-                            //绘制轨迹
-                            if (results.Count > 0)
-                            {
-                                PointCollection points = new PointCollection();
-                                for (int i = 0; i < results.Count; i++)
-                                {
-                                    System.Windows.Point point = new System.Windows.Point();
-                                    point.X = results[i][0];
-                                    point.Y = results[i][1];
-                                    points.Add(point);
-
-                                }
-                                hWindowModel.AddPoints(points, Colors.Blue);
-                                //hWindowModel.AddPolyline(points, Colors.Red);
-                            }
-                            else
-                            {
-                                System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoTrajectorySet);
-                            }
-                        }
+                        if (results.Count == 0)
+                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoTrajectorySet);
                         else
-                        {
-                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.NoImageSet);
-                        }
+                            OpenTrajectoryLocationView();
 
                     }
                     else

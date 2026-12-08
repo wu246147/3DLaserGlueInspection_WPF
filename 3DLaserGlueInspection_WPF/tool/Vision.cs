@@ -353,6 +353,78 @@ namespace _3DLaserGlueInspection
         int PoseType, double PoseX, double PoseY, double PoseZ, double PoseRx, double PoseRy, double PoseRz,
         IntPtr srcPoints, IntPtr transformPoints);
 
+        /// <summary>将去畸变后的像素反投影至当前相机的激光平面，并将交点转换到涂胶中心坐标系。</summary>
+        /// <param name="imageX">去畸变后的整幅传感器列坐标，单位为像素。</param>
+        /// <param name="imageY">去畸变后的整幅传感器行坐标，单位为像素。</param>
+        /// <param name="centerToCam1">中心坐标系到参考相机的 4×4 齐次变换矩阵的原生 cv::Mat 指针。</param>
+        /// <param name="camToCam1">当前相机到参考相机的 4×4 齐次变换矩阵的原生 cv::Mat 指针。</param>
+        /// <param name="lightToCam">激光平面到当前相机的 4×4 齐次变换矩阵的原生 cv::Mat 指针。</param>
+        /// <param name="cameraMatrix">3×3 针孔内参矩阵的原生 cv::Mat 指针，像素焦距须为正，主点单位为像素。</param>
+        /// <param name="centerX">成功时返回交点在中心坐标系下的 X 值，单位为米。</param>
+        /// <param name="centerY">成功时返回交点在中心坐标系下的 Y 值，单位为米。</param>
+        /// <param name="centerZ">成功时返回交点在中心坐标系下的 Z 值，单位为米。</param>
+        /// <returns>成功返回 0；标定无效或射线与光平面没有有效交点时返回 -1，此时输出值不可用。</returns>
+        /// <exception cref="DllNotFoundException">找不到原生算法库或其依赖项时抛出。</exception>
+        /// <exception cref="EntryPointNotFoundException">原生算法库未导出单点转换函数时抛出。</exception>
+        /// <exception cref="BadImageFormatException">原生算法库与进程架构不兼容时抛出。</exception>
+        /// <remarks>矩阵指针均不能为空，数据须为单通道浮点数。矩阵由调用方持有，须在同步调用结束前保持有效。</remarks>
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        private static extern int imagePointToCenter(double imageX, double imageY, IntPtr centerToCam1,
+            IntPtr camToCam1, IntPtr lightToCam, IntPtr cameraMatrix, out double centerX, out double centerY, out double centerZ);
+
+        /// <summary>
+        /// 按相机的除法畸变模型修正点击像素，再调用原生库求射线与光平面的交点及其中心坐标系 Z 值。
+        /// </summary>
+        /// <param name="imageX">含采集偏移的整幅传感器列坐标，单位为像素。</param>
+        /// <param name="imageY">含采集偏移的整幅传感器行坐标，单位为像素。</param>
+        /// <param name="camera">当前相机的内参，焦距单位为米，像元尺寸单位为米每像素，畸变系数单位为平方米的倒数。</param>
+        /// <param name="lightToCam">激光平面到当前相机的 4×4 齐次变换矩阵，平移量单位为米。</param>
+        /// <param name="camToCam1">当前相机到参考相机的 4×4 齐次变换矩阵，平移量单位为米。</param>
+        /// <param name="centerToCam1">中心坐标系到参考相机的 4×4 齐次变换矩阵，平移量单位为米。</param>
+        /// <param name="centerZ">成功时返回中心坐标系的 Z 值，单位为米。失败时该值不可用。</param>
+        /// <returns>得到有效交点时返回 true。缺少标定、像元尺寸无效、畸变修正无效或原生库拒绝该点时返回 false。</returns>
+        /// <exception cref="DllNotFoundException">找不到原生算法库或其依赖项时抛出。</exception>
+        /// <exception cref="EntryPointNotFoundException">加载的原生算法库版本缺少单点转换入口时抛出。</exception>
+        /// <exception cref="BadImageFormatException">原生算法库与当前进程的架构不兼容时抛出。</exception>
+        /// <exception cref="OpenCvSharpException">创建相机内参矩阵失败时抛出。</exception>
+        /// <remarks>临时内参矩阵在本方法中释放。调用期间标定数据须保持有效，调用方不得并发修改或释放。</remarks>
+        internal static bool TryGetImagePointCenterZ(double imageX, double imageY, CameraParameters camera,
+            Mat lightToCam, Mat camToCam1, Mat centerToCam1, out double centerZ)
+        {
+            centerZ = double.NaN;
+            if (camera == null || !(camera.Sx > 0) || !(camera.Sy > 0)
+                || lightToCam == null || lightToCam.IsDisposed || lightToCam.Empty()
+                || camToCam1 == null || camToCam1.IsDisposed || camToCam1.Empty()
+                || centerToCam1 == null || centerToCam1.IsDisposed || centerToCam1.Empty())
+                return false;
+
+            // 畸变系数作用于传感器上的米制坐标。修正后再还原为原生接口需要的像素坐标。
+            double offsetX = imageX - camera.Cx;
+            double offsetY = imageY - camera.Cy;
+            double sensorX = offsetX * camera.Sx;
+            double sensorY = offsetY * camera.Sy;
+            double divisor = 1 + camera.Kappa * (sensorX * sensorX + sensorY * sensorY);
+            if (!(divisor > 0) || double.IsInfinity(divisor))
+                return false;
+
+            HMatrixTransform.getInternalReferenceMat(camera, out Mat cameraMatrix, out Mat distortionCoefficients);
+            using (cameraMatrix)
+            using (distortionCoefficients)
+            {
+                // 原生接口内部按当前相机 → 参考相机 → 涂胶中心的顺序变换交点。
+                int status = imagePointToCenter(camera.Cx + offsetX / divisor, camera.Cy + offsetY / divisor,
+                    centerToCam1.CvPtr, camToCam1.CvPtr, lightToCam.CvPtr, cameraMatrix.CvPtr,
+                    out _, out _, out double z);
+                GC.KeepAlive(centerToCam1);
+                GC.KeepAlive(camToCam1);
+                GC.KeepAlive(lightToCam);
+                if (status != 0 || double.IsNaN(z) || double.IsInfinity(z))
+                    return false;
+                centerZ = z;
+                return true;
+            }
+        }
+
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "transform7HomMat3dN")]
         /// Seven-parameter pose calibration; poseTypes and r7Poses are contiguous buffers.
@@ -2359,6 +2431,10 @@ namespace _3DLaserGlueInspection
         //显示画布大小
         public int ShowWidth = 50;//mm
         public int ShowHeight = 50;
+        /// <summary>二维结果的横向绘制偏移，单位为毫米；正值向右，旧配置缺省为零。</summary>
+        public double ShowOffsetX = 0;
+        /// <summary>二维结果的纵向绘制偏移，单位为毫米；正值向下，旧配置缺省为零。</summary>
+        public double ShowOffsetY = 0;
         //3D颜色范围
         public double ShowColorMax = 100;//mm
         public double ShowColorMin = -100;

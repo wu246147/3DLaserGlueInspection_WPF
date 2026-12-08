@@ -128,6 +128,12 @@ namespace _3DLaserGlueInspection.subForm
 
         private BitmapSource bitmapSource { get; set; }
 
+        /// <summary>
+        /// 在 UI 线程读取有效点击像素的附加信息。坐标以当前位图左上角为原点，单位为像素。
+        /// 回调仅用于当前位图，清除或替换位图时解除绑定。
+        /// </summary>
+        internal Func<Point, string> GetPixelInfoSuffix { get; set; }
+
 
         /// <summary>
         /// x方向放缩比例，控件尺寸除以图像尺寸
@@ -327,6 +333,13 @@ namespace _3DLaserGlueInspection.subForm
                 image.ReleaseMouseCapture();
             }
         }
+        /// <summary>
+        /// 将鼠标位置换算为图像像素，按键和命中区域分别处理矩形拖拽、像素信息和多段线绘制。
+        /// 普通左键单击可通过回调将与当前像素相关的信息追加到信息栏。
+        /// </summary>
+        /// <param name="sender">触发事件的图像控件，坐标以控件所属容器为基准。</param>
+        /// <param name="e">鼠标按下事件，提供按键和容器内位置。</param>
+        /// <remarks>在 UI 线程执行，可能刷新信息栏、修改图形或捕获鼠标。</remarks>
         private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton == MouseButton.Left)
@@ -362,6 +375,7 @@ namespace _3DLaserGlueInspection.subForm
                 // ====== 像素信息 ======
                 {
                     byte b = 0, g = 0, r = 0;
+                    string suffix = null;
                     if (bitmapSource != null)
                     {
                         var bmp = bitmapSource;
@@ -369,18 +383,21 @@ namespace _3DLaserGlueInspection.subForm
                         if (imgX >= 0 && imgX < w && imgY >= 0 && imgY < h)
                         {
                             var pf = bmp.Format;
-                            int stride = (w * pf.BitsPerPixel + 7) / 8;
-                            byte[] px = new byte[h * stride];
-                            bmp.CopyPixels(px, stride, 0);
-                            int idx = (int)imgY * stride + (int)imgX * (pf.BitsPerPixel / 8);
-                            if (pf == PixelFormats.Bgr24 || pf == PixelFormats.Bgr32)
-                            { b = px[idx]; g = px[idx + 1]; r = px[idx + 2]; }
-                            else if (pf == PixelFormats.Gray8)
-                            { b = g = r = px[idx]; }
+                            if (pf == PixelFormats.Bgr24 || pf == PixelFormats.Bgr32 || pf == PixelFormats.Gray8)
+                            {
+                                int bytesPerPixel = pf.BitsPerPixel / 8;
+                                byte[] pixel = new byte[bytesPerPixel];
+                                bmp.CopyPixels(new Int32Rect((int)imgX, (int)imgY, 1, 1), pixel, bytesPerPixel, 0);
+                                b = pixel[0];
+                                g = pf == PixelFormats.Gray8 ? b : pixel[1];
+                                r = pf == PixelFormats.Gray8 ? b : pixel[2];
+                            }
+                            if (!isDraw && !isMouseMove)
+                                suffix = GetPixelInfoSuffix?.Invoke(new Point(imgX, imgY));
                         }
                     }
                     if (infoLabel != null)
-                        infoLabel.Content = $"x:{imgX:F2}  y:{imgY:F2}  r:{r}  g:{g}  b:{b}";
+                        infoLabel.Content = $"x:{imgX:F2}  y:{imgY:F2}  r:{r}  g:{g}  b:{b}{suffix}";
                 }
 
                 // ====== 多段线 ======
@@ -940,10 +957,17 @@ namespace _3DLaserGlueInspection.subForm
             Img_ResizeSpaceCal();
             UpdataChildren();
         }
+        /// <summary>移除显示的位图及其像素数据，解除附加像素信息回调并清除旧测量值。</summary>
+        /// <remarks>必须在 UI 线程调用。</remarks>
         public void ClearImage()
         {
             this.image.Source = null;
             bitmapSource = null;
+            if (GetPixelInfoSuffix != null)
+            {
+                GetPixelInfoSuffix = null;
+                infoLabel.Content = string.Empty;
+            }
         }
         public void Clear()
         {
@@ -1094,6 +1118,63 @@ namespace _3DLaserGlueInspection.subForm
             rv.Data.Angle = angle;
             UpdateRectVisual(rv);
             return true;
+        }
+
+        /// <summary>
+        /// 将左键释放位置换算为图像坐标，并在固定的屏幕距离内选中最近的检测点。
+        /// 通过当前缩放比例比较距离，使放大和平移后的点选容差与初始视图一致。
+        /// </summary>
+        /// <typeparam name="T">检测点关联的列表位置类型，由调用方定义。</typeparam>
+        /// <param name="e">来自当前控件的鼠标事件，用于获取相对图像容器的位置。</param>
+        /// <param name="points">按显示顺序存放的候选点及其列表位置；坐标单位为图像像素，集合可为空。</param>
+        /// <param name="selected">命中时返回关联的列表位置；未命中时为类型默认值。</param>
+        /// <returns>鼠标位于图内且命中有效检测点时为 true；距离相同则选择先显示的点。</returns>
+        /// <remarks>在 UI 线程调用；绘制模式下禁用点选，不改变鼠标事件状态。</remarks>
+        internal bool TryPickTrajectoryPoint<T>(MouseButtonEventArgs e, IReadOnlyList<(Point Position, T Item)> points, out T selected)
+        {
+            selected = default(T);
+            if (e.ChangedButton != MouseButton.Left || isDraw || isMouseMove || _activeHandle != RectHandleHit.None)
+                return false;
+            return TryPickTrajectoryPointFromGrid(e.GetPosition(grid), points, out selected);
+        }
+
+        /// <summary>在图像容器局部坐标系中进行命中检测，将图像像素距离换算到当前屏幕显示比例。</summary>
+        /// <typeparam name="T">候选点关联的列表位置类型。</typeparam>
+        /// <param name="gridPoint">相对于图像容器的鼠标位置，已由 WPF 消除容器的缩放和平移，单位为设备无关像素。</param>
+        /// <param name="points">按显示顺序存放的候选点及其关联项，坐标单位为图像像素。</param>
+        /// <param name="selected">命中时获取被选中的关联项，未命中时为类型默认值。</param>
+        /// <returns>点击在有效图像区域且存在容差内的候选点时为 true，相同距离取第一个候选点。</returns>
+        /// <remarks>在 UI 线程使用布局完成的图像比例；只查询点及控件状态。</remarks>
+        private bool TryPickTrajectoryPointFromGrid<T>(Point gridPoint, IReadOnlyList<(Point Position, T Item)> points, out T selected)
+        {
+            selected = default(T);
+            if (bitmapSource == null || points.Count == 0 || scaleX <= 0 || scaleY <= 0)
+                return false;
+
+            Point pointer = Rect_GridToImgPt(gridPoint);
+            if (pointer.X < 0 || pointer.X >= bitmapSource.PixelWidth || pointer.Y < 0 || pointer.Y >= bitmapSource.PixelHeight)
+                return false;
+
+            // 图像像素距离先换算成 WPF 设备无关像素，再按固定的点击半径比较。
+            const double hitRadius = 10;
+            Matrix view = grid.RenderTransform.Value;
+            double viewScaleX = scaleX * view.M11;
+            double viewScaleY = scaleY * view.M22;
+            double bestDistanceSquared = hitRadius * hitRadius;
+            bool found = false;
+            foreach (var candidate in points)
+            {
+                double dx = (candidate.Position.X - pointer.X) * viewScaleX;
+                double dy = (candidate.Position.Y - pointer.Y) * viewScaleY;
+                double distanceSquared = dx * dx + dy * dy;
+                if (distanceSquared <= bestDistanceSquared && (!found || distanceSquared < bestDistanceSquared))
+                {
+                    selected = candidate.Item;
+                    bestDistanceSquared = distanceSquared;
+                    found = true;
+                }
+            }
+            return found;
         }
 
         private Point Rect_ImgToCanvasPt(Point imgPt)

@@ -1561,7 +1561,33 @@ namespace _3DLaserGlueInspection
             }
             InitCommunicationConnection() ;
         }
+        public bool FormatTransform(string info, out double R7)
+        {
+            R7 = 0;
+            try
+            {
+                var pattern = @"\b([XYZABC])\s+([-+]?\d*\.?\d+)";
+                var matches = Regex.Matches(info, pattern);
 
+                var dict = new Dictionary<string, double>();
+                foreach (Match m in matches)
+                {
+                    dict[m.Groups[1].Value] = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                }
+
+                if (dict.ContainsKey("E1"))
+                {
+                    double e1 = dict["E1"];
+                    R7 = e1;
+                }
+            }
+            catch (Exception ex)
+            {
+                return false;
+            }
+
+            return true;
+        }
         public bool FormatTransform(string info, out PoseParameters hPose)
         {
             hPose = new PoseParameters();
@@ -1638,10 +1664,27 @@ namespace _3DLaserGlueInspection
         }
         public bool ReadPose(out PoseParameters hPose, out double R7)
         {
+            R7 = 0;
+
             bool rt = ReadPose(out hPose);
-            R7 = 0.0;
-            return rt;
+
+            bool rt2 = ReadR7(ref R7);
+
+            return rt && rt2;
         }
+
+        private bool ReadR7(ref double R7)
+        {
+            R7 = 0;
+            bool rt2 = Read("$AXIS_ACT", out string info);
+            if (rt2)
+            {
+                rt2 = FormatTransform(info, out R7);
+            }
+
+            return rt2;
+        }
+
         public bool Read(string key, out string info)
         {
             var value = robot.ReadString(key);
