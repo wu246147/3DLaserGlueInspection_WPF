@@ -339,6 +339,7 @@ namespace _3DLaserGlueInspection
         /// <remarks>
         /// 由主窗口创建的独立线程调用，同一实例不可重入；通过 stop 请求结束，设备和当前检测状态在整个任务期间由本流程管理。
         /// 检测循环将原图和位姿整批移交给后台队列后继续；仅退出检测主流程时等待待存批次结束，再通知窗口运行结束。
+        /// 轮廓和基准线使用同一中心平面投影夹角进行尺寸补偿，角度无效时使用原始尺寸。
         /// 检测异常按现有逻辑写入日志；清理或通知中的异常仍可能向调用线程传播，RunFinished 不代表所有设备均已成功关闭。
         /// </remarks>
         public void MainRun()
@@ -2410,7 +2411,7 @@ namespace _3DLaserGlueInspection
 
                                             Point3D resultCenterPoint = new Point3D();
 
-                                            double robotAndCamAngle = int.MaxValue;
+                                            double robotAndCamAngle = double.NaN;
 
                                             //坐标转换
                                             Wpf_Replace_halcon.PoseParameters robotPose = new PoseParameters();
@@ -2591,11 +2592,10 @@ namespace _3DLaserGlueInspection
                                                     imgCut.Dispose();
                                                 }
 
-                                                // 计算机器人与相机的夹角
-                                                #region 使用机器人移动轨迹计算夹角
-                                                // 必须要机器人有移动
+                                                #region 使用传感器中心移动轨迹计算夹角
                                                 int intervalCount = 1;
-                                                if (indexImage > intervalCount && PoseD > 0
+                                                // 即使法兰只转动，存在安装偏移的传感器中心也可能移动。
+                                                if (imageSet.isUseAngleOpt && indexImage >= intervalCount
                                                     && dictRobotPose.TryGetValue(dictImageKey[indexImage - intervalCount], out var anglePreviousPose))
                                                 {
                                                     // 按真实图片序列取历史位姿，避免重放时误用已预读的后续姿态。
@@ -2647,7 +2647,7 @@ namespace _3DLaserGlueInspection
                                                         Vision.scalePoint(lightXY, cutSet, 90 - LightInCam.rx, out hXLDCont10mm);
                                                         if (imageSet.isUseAngleOpt)
                                                         {
-                                                            double scaleX = Math.Cos(robotAndCamAngle / 180 * Math.PI);
+                                                            double scaleX = Vision.GetRobotAndCamAngleScale(robotAndCamAngle);
                                                             for (int id = 0; id < hXLDCont10mm.Rows; id++)
                                                             {
                                                                 hXLDCont10mm.At<double>(id, 0) = hXLDCont10mm.At<double>(id, 0) * scaleX;
@@ -2675,7 +2675,7 @@ namespace _3DLaserGlueInspection
                                                                     ref singleFrameExistGlue, ref resultData, ref bResult,
                                                                     ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
                                                                     baseLine: Vision.PrepareImageBaseLine(dictImage[imageKey], item.Value, hCamPar, LightInCam, imageSet, cutSet,
-                                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                                                        imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
                                                                     glueRoi: ImageGlueRoiSelection.Create(xy, item.Value, imageSet, dictImage[imageKey].Cols, dictImage[imageKey].Rows));
                                                                 if (!string.IsNullOrEmpty(resultData.glueRoiError))
                                                                     ShowMessage($"{item.Key} 参数 {parameterId}：{resultData.glueRoiError}", LogType.ng);

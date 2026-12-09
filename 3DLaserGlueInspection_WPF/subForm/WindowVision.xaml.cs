@@ -1319,6 +1319,7 @@ namespace _3DLaserGlueInspection.subForm
         /// 在相机或参数位置变化后，保存原参数的拖动框，再按临时映射加载实际图片和位姿。
         /// 参数加载独立于采集图像和机器人位姿，保证未加载采集数据时也能显示及保存移动后的图片参数。
         /// 二维位置视图由自己的刷新流程处理，即使选中行暂缺原图也保留底图用于浏览。
+        /// 当前和上一帧位姿有效时，使用传感器中心标定显示中心 XY 平面的投影夹角。
         /// </summary>
         /// <remarks>
         /// 必须在 UI 线程调用；会更新当前图像和参数引用、控件事件订阅及显示框。
@@ -1429,12 +1430,17 @@ namespace _3DLaserGlueInspection.subForm
                         Mat Cam1ToBase = new Mat();
                         Mat CamToTool = new Mat();
                         Mat CamToBase = new Mat();
-                        Mat CenterToCam1 = new Mat();
-
                         if (CamParamName == null || camKey == null
                            || !Params.CamToCam1.TryGetValue(CamParamName, out var CamToCam1s) || !CamToCam1s.TryGetValue(camKey, out Mat CamToCam1))
                         {
                             System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara);
+                            return;
+                        }
+
+                        if (!Params.CenterToCam1.TryGetValue(CamParamName, out var centersToCam1)
+                            || !centersToCam1.TryGetValue(camKey, out Mat CenterToCam1))
+                        {
+                            System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara + ":CenterToCam1");
                             return;
                         }
 
@@ -1461,12 +1467,6 @@ namespace _3DLaserGlueInspection.subForm
                         }
                         else if (handEyeType == CameraHandEyeType.SevenAxis)
                         {
-                            if (!Params.CenterToCam1.TryGetValue(CamParamName, out var CenterToCam1s)
-                                || !CenterToCam1s.TryGetValue(camKey, out CenterToCam1))
-                            {
-                                System.Windows.Forms.MessageBox.Show("Seven-axis CenterToCam1 is missing.");
-                                return;
-                            }
                             if (!TryPredictSevenAxisCam1ToBase(CamParamName, camKey, currentRobotPose.R7, out Cam1ToBase))
                                 return;
                             CamToBase = Cam1ToBase * CamToCam1;
@@ -1476,11 +1476,6 @@ namespace _3DLaserGlueInspection.subForm
                             if (!Params.Cam1ToBase.TryGetValue(CamParamName, out var Cam1ToBases) || !Cam1ToBases.TryGetValue(camKey, out Cam1ToBase))
                             {
                                 System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara + $":Cam1ToBase");
-                                return;
-                            }
-                            if (!Params.CenterToCam1.TryGetValue(CamParamName, out var CenterToCam1s) || !CenterToCam1s.TryGetValue(camKey, out CenterToCam1))
-                            {
-                                System.Windows.Forms.MessageBox.Show(_3DLaserGlueInspection.Resources.LanguageDict.LessCamPara + $":CenterToCam1");
                                 return;
                             }
                             //眼在手外，求Cam1ToTool,需要机器人pose才可以完成转换
@@ -2513,6 +2508,10 @@ namespace _3DLaserGlueInspection.subForm
             RefreshRoiRegion();
         }
 
+        /// <summary>提取并显示当前图像的激光轮廓。启用角度优化时，用当前帧的投影夹角补偿轮廓宽度。</summary>
+        /// <param name="sender">触发轮廓提取的按钮。</param>
+        /// <param name="e">按钮单击事件，不修改事件状态。</param>
+        /// <remarks>在 UI 线程读取当前图像及检测参数，并刷新轮廓视图。</remarks>
         private void runOutLineButton_Click(object sender, RoutedEventArgs e)
         {
             if (hImage == null || hImage.IsDisposed || hImage.Empty())
@@ -2669,8 +2668,7 @@ namespace _3DLaserGlueInspection.subForm
                     {
                         //涂胶角度优化
                         //对x方向进行矫正
-                        double scaleX = 1;
-                        scaleX = Math.Cos(robotAndCamAngle / 180 * Math.PI);
+                        double scaleX = Vision.GetRobotAndCamAngleScale(robotAndCamAngle);
                         Mat correctionPoints = new Mat();
                         correctionPoints = hXLDCont10mm.Clone();
 
@@ -3715,7 +3713,7 @@ namespace _3DLaserGlueInspection.subForm
                             double PoseD = 0;
                             double V = 0;
 
-                            double robotAndCamAngle = int.MaxValue;
+                            double robotAndCamAngle = double.NaN;
 
                             //坐标转换
                             Wpf_Replace_halcon.PoseParameters robotPose = new PoseParameters();
@@ -3834,20 +3832,11 @@ namespace _3DLaserGlueInspection.subForm
                                     Vision.getLaserPosition(imgCut, imageSet.minThreshold, imageSet.laserMinWidth, out xy, camParam.OffsetX + LeftX, camParam.OffsetY + TopY);
 
 
-                                    // 计算机器人与相机的夹角,必须要机器人有移动
-                                    if (dictRobotPose.Count > 0 && PoseD > 0)
+                                    // 法兰转动也可能移动传感器中心，由夹角函数判断中心是否有有效投影位移。
+                                    if (imageSet.isUseAngleOpt && dictRobotPose.Count > 0)
                                     {
-                                        //计算CamToTool的矩阵
-
-                                        //打包前后机器人pose
-                                        var last = dictRobotPose.Last();
-                                        var lastRobotPose = last.Value;
-
-                                        Mat robotPoseMat = new Mat();
-
+                                        var lastRobotPose = dictRobotPose.Last().Value;
                                         robotAndCamAngle = Vision.GetRobotAndCamAngle(SevenAxisRobotSupport.GetLegacyAngleType(handEyeType), CamToCam1, CenterToCam1, Cam1ToBase, CamToTool, robotPose, lastRobotPose);
-
-
                                     }
 
                                     Mat lightXY = new Mat();
@@ -3913,8 +3902,7 @@ namespace _3DLaserGlueInspection.subForm
                                             if (imageSet.isUseAngleOpt)
                                             {
                                                 //对x方向进行矫正
-                                                double scaleX = 1;
-                                                scaleX = Math.Cos(robotAndCamAngle / 180 * Math.PI);
+                                                double scaleX = Vision.GetRobotAndCamAngleScale(robotAndCamAngle);
                                                 Mat correctionPoints = new Mat();
                                                 correctionPoints = hXLDCont10mm.Clone();
 
@@ -3946,7 +3934,7 @@ namespace _3DLaserGlueInspection.subForm
                                                 Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2,
                                                     imageSet.isUseGlueRoi ? hXLDCont10mm : null,
                                                     baseLine: Vision.PrepareImageBaseLine(hImage_tmp, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                                        imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                                        imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
                                                     glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage_tmp.Cols, hImage_tmp.Rows));
                                                 //计算涂胶体积
                                                 V = resultData.glueArea * PoseD;
@@ -4242,7 +4230,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <summary>执行当前图片的三维涂胶单帧检测，保持完整基准线输入并按原图蓝框筛选涂胶及气泡轮廓。</summary>
         /// <param name="sender">触发当前图片检测的按钮。</param>
         /// <param name="e">单击事件，不修改事件状态。</param>
-        /// <remarks>在 UI 线程读取当前帧参数并显示结果；不修改原图，ROI 错误作为本帧 NG 原因显示。</remarks>
+        /// <remarks>在 UI 线程读取当前帧参数并显示结果；轮廓和基准线使用同一角度补偿比例，ROI 错误作为本帧 NG 原因显示。</remarks>
         private void runButton_Click2(object sender, RoutedEventArgs e)
         {
             
@@ -4459,8 +4447,7 @@ namespace _3DLaserGlueInspection.subForm
                                 {
                                     //涂胶角度优化
                                     //对x方向进行矫正
-                                    double scaleX = 1;
-                                    scaleX = Math.Cos(robotAndCamAngle / 180 * Math.PI);
+                                    double scaleX = Vision.GetRobotAndCamAngleScale(robotAndCamAngle);
                                     Mat correctionPoints = new Mat();
                                     correctionPoints = hXLDCont10mm.Clone();
 
@@ -4506,7 +4493,7 @@ namespace _3DLaserGlueInspection.subForm
                                     // 气泡检测使用修正后的 hXLDCont10mm 原始点，胶水检测仍使用离散滤波后的点。
                                     Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
                                         baseLine: Vision.PrepareImageBaseLine(hImage, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                            imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1, extractedPixels: xy),
+                                            imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
                                         glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage.Cols, hImage.Rows));
                                
                                    
@@ -5028,28 +5015,33 @@ namespace _3DLaserGlueInspection.subForm
             return pose;
         }
 
+        /// <summary>
+        /// 为尺寸矫正读取对应相机的中心标定和手眼变换，使用前后帧位姿计算中心 XY 平面的运动投影夹角。
+        /// </summary>
+        /// <param name="cameraKey">当前标定组中相机的键。</param>
+        /// <param name="handEyeType">相机的手眼模式，用于选择相机到法兰、固定基座标定或七轴预测。</param>
+        /// <param name="framePose">当前图像的机器人位姿。七轴模式下使用其中的 R7 预测当前相机位姿。</param>
+        /// <param name="previousPose">早于当前图像的机器人位姿，用于求取传感器中心相对位移。</param>
+        /// <returns>用于尺寸矫正的 0 到 90 度夹角。</returns>
+        /// <exception cref="InvalidOperationException">缺少前一位姿或标定，七轴预测失败，或投影夹角无效。</exception>
+        /// <remarks>方法会释放临时变换矩阵。共享标定在调用期间须保持有效且不可变。</remarks>
         private double GetCorrectionMotionAngle(string cameraKey, CameraHandEyeType handEyeType,
             PoseParameters framePose, PoseParameters previousPose)
         {
             if (previousPose == null)
                 throw new InvalidOperationException("启用角度优化，但没有较早的机器人位姿。");
-            double distance = Math.Sqrt(Math.Pow(framePose.x - previousPose.x, 2)
-                + Math.Pow(framePose.y - previousPose.y, 2) + Math.Pow(framePose.z - previousPose.z, 2));
-            if (!IsPositiveCorrectionValue(distance))
-                throw new InvalidOperationException("机器人没有有效移动，无法计算运动方向。");
-
             Mat camToTool = null, predictedCam1ToBase = null;
             try
             {
                 var camToCam1 = GetCorrectionCameraParameter(Params.CamToCam1, cameraKey, "CamToCam1");
-                Mat cam1ToBase = null, centerToCam1 = null;
+                var centerToCam1 = GetCorrectionCameraParameter(Params.CenterToCam1, cameraKey, "CenterToCam1");
+                Mat cam1ToBase = null;
                 if (handEyeType == CameraHandEyeType.EyeInHand)
                 {
                     camToTool = GetCorrectionCameraParameter(Params.Cam1ToTool, cameraKey, "Cam1ToTool") * camToCam1;
                 }
                 else
                 {
-                    centerToCam1 = GetCorrectionCameraParameter(Params.CenterToCam1, cameraKey, "CenterToCam1");
                     if (handEyeType == CameraHandEyeType.SevenAxis)
                     {
                         var calibration = GetCorrectionCameraParameter(Params.SevenAxisCalibration, cameraKey, "七轴标定参数");
@@ -5066,7 +5058,7 @@ namespace _3DLaserGlueInspection.subForm
                 double angle = Vision.GetRobotAndCamAngle(SevenAxisRobotSupport.GetLegacyAngleType(handEyeType),
                     camToCam1, centerToCam1, cam1ToBase, camToTool, framePose, previousPose);
                 if (!IsFiniteCorrectionValue(angle))
-                    throw new InvalidOperationException("相机与运动方向夹角无效。");
+                    throw new InvalidOperationException("相机 Z 轴或传感器中心移动方向在中心 XY 平面上的投影无效。");
                 return angle;
             }
             finally
@@ -5321,6 +5313,9 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>初始化图像基准线区域，或按当前标定和宽度补偿将旧基准线区域转换到原图坐标。</summary>
+        /// <param name="reset">为 true 时按当前裁剪范围重建区域，为 false 时复用已有的原图区域。</param>
+        /// <remarks>在 UI 线程使用当前图像和相机参数，转换结果写入当前图像参数。</remarks>
         private void EnsureImageBaseLineRegions(bool reset = false)
         {
             if (imageSet.baseLineInImageCoordinates && !reset) return;
@@ -5343,7 +5338,7 @@ namespace _3DLaserGlueInspection.subForm
                 var calibration = GetCorrectionCameraParameter(Params.CamPar, camKey, "相机内参");
                 var lightPose = GetCorrectionCameraParameter(Params.LightInCam, camKey, "激光平面参数");
                 regions = Vision.ConvertLegacyBaseLineRegions(hImage, camera, calibration, lightPose, imageSet, cutSet,
-                    imageSet.isUseAngleOpt ? Math.Cos(robotAndCamAngle / 180 * Math.PI) : 1);
+                    imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1);
             }
             imageSet.baseLineRegion1 = regions[0];
             imageSet.baseLineRegion2 = regions[1];

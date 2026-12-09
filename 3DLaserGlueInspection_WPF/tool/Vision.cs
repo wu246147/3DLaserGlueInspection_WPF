@@ -568,152 +568,137 @@ namespace _3DLaserGlueInspection
 
         public static extern int thinning3d(IntPtr img, IntPtr thinn, IntPtr pointsMat);
 
+        /// <summary>
+        /// 在调用方指定的参考坐标系中，将两点的移动方向和选定的相机轴投影到同一个坐标平面，计算投影后的夹角。
+        /// </summary>
+        /// <param name="robotPose">
+        /// 指向 2×7、CV_64FC1 的 Mat。第 0 行是起点，第 1 行是终点，每行依次是 x、y、z、rx、ry、rz、PoseType。
+        /// 两行的平移必须属于同一参考坐标系并使用相同长度单位，移动方向由终点减起点得到。
+        /// 只提供轨迹点时，旋转列填 0，PoseType 列填 2。
+        /// </param>
+        /// <param name="Cam2Tool">
+        /// 指向 4×4、CV_64FC1 的 Mat，表示相机坐标系到上述参考坐标系的齐次变换。
+        /// 旋转部分的三列分别给出相机 X、Y、Z 轴在参考坐标系中的方向，平移不参与夹角计算。
+        /// </param>
+        /// <param name="axisType">选取相机坐标轴，0 为 X，1 为 Y，2 为 Z。</param>
+        /// <param name="planeType">选取参考坐标系的投影平面，0 为 XY，1 为 XZ，2 为 YZ。</param>
+        /// <param name="angle">输出 0 到 180 度的夹角。任一方向在所选平面上的投影为零时，可能输出 NaN。</param>
+        /// <returns>原生接口状态码，0 表示调用完成。调用方仍需检查输出角度是否有效。</returns>
+        /// <remarks>
+        /// 对中心坐标系的 XY 平面求角时，两个位置和相机变换均须先表示在同一个中心坐标系中。
+        /// 两个指针对应的 Mat 由调用方持有，在同步调用返回前须保持有效且不可变。
+        /// </remarks>
         [DllImport(DllName2, CallingConvention = CallingConvention.Cdecl)]
-        // 机器人移动方向与相机方向夹角
-        ///
-        /// \brief robotAndCamVectorAngle 根据机器人移动轨迹和相机的位姿来计算机器人移动向量和相机取像向量的夹角
-        /// \param robotPoses 机器人移动前后两个点（2，7），包括x，y，z rx ry rz rt
-        /// \param Cam2Tool 相机到法兰盘的旋转矩阵
-        /// \param axisType 所计算是哪个相机轴的夹角，0为x，1为y，2为z。正常就是z。
-        /// \param planeType 所计算的夹角是基于哪个平面（这个平面是世界坐标的平面），0为xy平面，1为xz平面，2为yz平面。这个需要根据检测产品在机器人坐标系的哪个平面下进行判断,正常是xy平面。
-        /// \param angle    返回的夹角。
-        /// \return
-        ///
         public static extern int robotAndCamVectorAngle(IntPtr robotPose, IntPtr Cam2Tool, int axisType, int planeType, out double angle);
 
         /// <summary>
-        /// 输入机器人前后帧的位姿，以及一些相机参数，算出机器人前后的移动方向与相机姿态的夹角
+        /// 在当前帧传感器中心坐标系中，计算相机 Z 轴与传感器中心移动方向在 XY 平面上的投影夹角。
+        /// 眼在手上以机器人基座为参考，眼在手外以随工件移动的法兰为参考。
         /// </summary>
-        /// <param name="CamHandEyeType"></param>
-        /// <param name="CamToCam1"></param>
-        /// <param name="CenterToCam1"></param>
-        /// <param name="Cam1ToBase"></param>
-        /// <param name="CamToTool"></param>
-        /// <param name="robotPose"></param>
-        /// <param name="lastRobotPose"></param>
-        /// <returns></returns>
+        /// <param name="CamHandEyeType">手眼模式，0 为眼在手上，其他值按眼在手外计算。</param>
+        /// <param name="CamToCam1">当前相机到主相机的 4×4 齐次变换矩阵。</param>
+        /// <param name="CenterToCam1">传感器中心到主相机的 4×4 齐次变换矩阵。</param>
+        /// <param name="Cam1ToBase">主相机到机器人基座的 4×4 齐次变换矩阵，仅眼在手外使用。</param>
+        /// <param name="CamToTool">当前相机到机器人法兰的 4×4 齐次变换矩阵，仅眼在手上使用。</param>
+        /// <param name="robotPose">当前帧法兰在机器人基座下的位姿，按其 PoseType 解释姿态角。</param>
+        /// <param name="lastRobotPose">上一帧法兰在机器人基座下的位姿，用于确定中心位移的起点。</param>
+        /// <param name="user3DShowControl_V">可为空。传入时在其 UI 线程上刷新相机坐标轴和前后两个中心点。</param>
+        /// <returns>用于尺寸补偿的 0 到 90 度夹角。任一投影方向长度接近零时返回 NaN。</returns>
+        /// <exception cref="InvalidOperationException">原生接口转换机器人位姿或计算夹角失败。</exception>
+        /// <remarks>
+        /// 标定矩阵为 CV_64FC1，矩阵平移和机器人位置均以米为单位。当前模式所需的标定和两帧位姿须有效。
+        /// 输入矩阵由调用方持有，调用期间不得修改或释放。
+        /// </remarks>
         public static double GetRobotAndCamAngle(int CamHandEyeType, Mat CamToCam1, Mat CenterToCam1,
             Mat Cam1ToBase, Mat CamToTool, PoseParameters robotPose, PoseParameters lastRobotPose,
             User3DShowControl_V user3DShowControl_V = null)
         {
-            double robotAndCamAngle;
-            if (CamHandEyeType == 0)
+            bool eyeInHand = CamHandEyeType == 0;
+            using (Mat previousToolToBase = new Mat())
+            using (Mat currentToolToBase = new Mat())
+            using (Mat cam1ToCenter = CenterToCam1.Inv())
+            using (Mat camToCenter = cam1ToCenter * CamToCam1)
             {
-                using (Mat robotPoseMat = Mat.Zeros(2, 7, MatType.CV_64FC1))
-                using (Mat toolToBase = new Mat())
+                if (poseToHomMat3d(lastRobotPose.PoseType, lastRobotPose.x, lastRobotPose.y, lastRobotPose.z,
+                        lastRobotPose.rx, lastRobotPose.ry, lastRobotPose.rz, previousToolToBase.CvPtr) != 0
+                    || poseToHomMat3d(robotPose.PoseType, robotPose.x, robotPose.y, robotPose.z,
+                        robotPose.rx, robotPose.ry, robotPose.rz, currentToolToBase.CvPtr) != 0)
                 {
-                    robotPoseMat.At<double>(0, 0) = lastRobotPose.x;
-                    robotPoseMat.At<double>(0, 1) = lastRobotPose.y;
-                    robotPoseMat.At<double>(0, 2) = lastRobotPose.z;
-                    robotPoseMat.At<double>(0, 3) = lastRobotPose.rx;
-                    robotPoseMat.At<double>(0, 4) = lastRobotPose.ry;
-                    robotPoseMat.At<double>(0, 5) = lastRobotPose.rz;
-                    robotPoseMat.At<double>(0, 6) = lastRobotPose.PoseType;
-
-                    robotPoseMat.At<double>(1, 0) = robotPose.x;
-                    robotPoseMat.At<double>(1, 1) = robotPose.y;
-                    robotPoseMat.At<double>(1, 2) = robotPose.z;
-                    robotPoseMat.At<double>(1, 3) = robotPose.rx;
-                    robotPoseMat.At<double>(1, 4) = robotPose.ry;
-                    robotPoseMat.At<double>(1, 5) = robotPose.rz;
-                    robotPoseMat.At<double>(1, 6) = robotPose.PoseType;
-
-                    Vision.poseToHomMat3d(robotPose.PoseType, robotPose.x, robotPose.y, robotPose.z,
-                        robotPose.rx, robotPose.ry, robotPose.rz, toolToBase.CvPtr);
-                    using (Mat camToBase = toolToBase * CamToTool)
-                    {
-                        Vision.robotAndCamVectorAngle(robotPoseMat.CvPtr, camToBase.CvPtr, 2, 0, out robotAndCamAngle);
-                    }
+                    throw new InvalidOperationException("计算相机夹角时，机器人位姿转换失败。");
                 }
 
-                if (robotAndCamAngle > 90)
+                // 眼在手上，中心固定在法兰上；眼在手外，中心固定在基座上，取其相对工件（法兰）的运动。
+                // 眼在手外使用相反的法兰变换顺序，将上一帧的中心位置换算到当前帧的中心坐标系。
+                using (Mat centerToCam = eyeInHand ? (Mat)camToCenter.Inv() : null)
+                using (Mat centerToMount = eyeInHand ? CamToTool * centerToCam : Cam1ToBase * CenterToCam1)
+                using (Mat mountToCenter = centerToMount.Inv())
+                using (Mat baseToTool = eyeInHand ? currentToolToBase.Inv() : previousToolToBase.Inv())
+                using (Mat previousMountToCurrent = eyeInHand ? baseToTool * previousToolToBase : currentToolToBase * baseToTool)
+                using (Mat previousCenterToMount = previousMountToCurrent * centerToMount)
+                using (Mat previousCenterToCurrent = mountToCenter * previousCenterToMount)
                 {
-                    robotAndCamAngle = 180 - robotAndCamAngle;
-                }
-            }
-            else
-            {
-                using (Mat camInTools = Mat.Zeros(2, 7, MatType.CV_64FC1))
-                {
-                    // 轨迹的前一个点转换到中心坐标系。
-                    using (Mat toolToBase = new Mat())
+                    double previousX = previousCenterToCurrent.At<double>(0, 3);
+                    double previousY = previousCenterToCurrent.At<double>(1, 3);
+                    double previousZ = previousCenterToCurrent.At<double>(2, 3);
+
+                    if (user3DShowControl_V != null)
                     {
-                        Vision.poseToHomMat3d(lastRobotPose.PoseType, lastRobotPose.x, lastRobotPose.y,
-                            lastRobotPose.z, lastRobotPose.rx, lastRobotPose.ry, lastRobotPose.rz, toolToBase.CvPtr);
-                        using (Mat inv = toolToBase.Inv())
-                        using (Mat centerToTool = inv * Cam1ToBase * CenterToCam1)
+                        HomMat3dToPose(2, out double x, out double y, out double z,
+                            out double rx, out double ry, out double rz, camToCenter.CvPtr);
+                        user3DShowControl_V.ClearPointCloud();
+                        user3DShowControl_V.RefreshOn(100, true);
+                        try
                         {
-                            Vision.HomMat3dToPose(2, out double x, out double y, out double z,
-                                out double rx, out double ry, out double rz, centerToTool.CvPtr);
-                            camInTools.At<double>(0, 0) = x;
-                            camInTools.At<double>(0, 1) = y;
-                            camInTools.At<double>(0, 2) = z;
-                            camInTools.At<double>(0, 3) = rx;
-                            camInTools.At<double>(0, 4) = ry;
-                            camInTools.At<double>(0, 5) = rz;
-                            camInTools.At<double>(0, 6) = 2;
+                            user3DShowControl_V.AddCoord(x, y, z, rx, ry, rz, 0.1);
+                            user3DShowControl_V.AddPoint(previousX, previousY, previousZ, 0);
+                            user3DShowControl_V.AddPoint(0, 0, 0, 4);
+                            user3DShowControl_V.RefreshPoints();
+                        }
+                        finally
+                        {
+                            user3DShowControl_V.RefreshOFF();
                         }
                     }
 
-                    // 轨迹的后一个点转换到中心坐标系。
-                    using (Mat toolToBase = new Mat())
+                    // 阈值用于排除矩阵运算残差，分别对应 1e-12 米的中心位移和 1e-12 的单位轴投影长度。
+                    const double minimumProjectedLengthSquared = 1e-24;
+                    double cameraZX = camToCenter.At<double>(0, 2);
+                    double cameraZY = camToCenter.At<double>(1, 2);
+                    if (previousX * previousX + previousY * previousY <= minimumProjectedLengthSquared
+                        || cameraZX * cameraZX + cameraZY * cameraZY <= minimumProjectedLengthSquared)
                     {
-                        Vision.poseToHomMat3d(robotPose.PoseType, robotPose.x, robotPose.y,
-                            robotPose.z, robotPose.rx, robotPose.ry, robotPose.rz, toolToBase.CvPtr);
-                        using (Mat inv = toolToBase.Inv())
-                        using (Mat centerToTool = inv * Cam1ToBase * CenterToCam1)
-                        {
-                            Vision.HomMat3dToPose(2, out double x, out double y, out double z,
-                                out double rx, out double ry, out double rz, centerToTool.CvPtr);
-                            camInTools.At<double>(1, 0) = x;
-                            camInTools.At<double>(1, 1) = y;
-                            camInTools.At<double>(1, 2) = z;
-                            camInTools.At<double>(1, 3) = rx;
-                            camInTools.At<double>(1, 4) = ry;
-                            camInTools.At<double>(1, 5) = rz;
-                            camInTools.At<double>(1, 6) = 2;
-                        }
+                        return double.NaN;
                     }
 
-                    // 计算检测时的相机位姿。
-                    using (Mat toolToBase = new Mat())
+                    using (Mat centerPoses = Mat.Zeros(2, 7, MatType.CV_64FC1))
                     {
-                        Vision.poseToHomMat3d(robotPose.PoseType, robotPose.x, robotPose.y,
-                            robotPose.z, robotPose.rx, robotPose.ry, robotPose.rz, toolToBase.CvPtr);
-                        using (Mat inv = toolToBase.Inv())
-                        using (Mat camToToolForAngle = inv * Cam1ToBase * CamToCam1)
+                        // 第 0 行为上一帧中心，第 1 行为当前中心原点。两行用零旋转，让 DLL 直接使用中心坐标系。
+                        centerPoses.At<double>(0, 0) = previousX;
+                        centerPoses.At<double>(0, 1) = previousY;
+                        centerPoses.At<double>(0, 2) = previousZ;
+                        centerPoses.At<double>(0, 6) = 2;
+                        centerPoses.At<double>(1, 6) = 2;
+                        int status = robotAndCamVectorAngle(centerPoses.CvPtr, camToCenter.CvPtr, 2, 0, out double angle);
+                        if (status != 0)
                         {
-                            Vision.robotAndCamVectorAngle(camInTools.CvPtr, camToToolForAngle.CvPtr, 2, 0,
-                                out robotAndCamAngle);
-
-                            if (user3DShowControl_V != null)
-                            {
-                                user3DShowControl_V.ClearPointCloud();
-                                user3DShowControl_V.RefreshOn(100, true);
-
-                                Vision.HomMat3dToPose(2, out double x, out double y, out double z,
-                                    out double rx, out double ry, out double rz, camToToolForAngle.CvPtr);
-                                user3DShowControl_V.AddCoord(x, y, z, rx, ry, rz, 0.1);
-                                user3DShowControl_V.AddPoint(camInTools.At<double>(0, 0), camInTools.At<double>(0, 1),
-                                    camInTools.At<double>(0, 2), 0);
-                                user3DShowControl_V.AddPoint(camInTools.At<double>(1, 0), camInTools.At<double>(1, 1),
-                                    camInTools.At<double>(1, 2), 4);
-                                user3DShowControl_V.RefreshPoints();
-                                user3DShowControl_V.RefreshOFF();
-                            }
+                            throw new InvalidOperationException($"计算相机夹角失败，原生接口返回 {status}。");
                         }
-                    }
 
-                    // 眼在手外，要减 180 度。
-                    robotAndCamAngle = 180 - robotAndCamAngle;
-                    if (robotAndCamAngle > 90)
-                    {
-                        robotAndCamAngle = 180 - robotAndCamAngle;
+                        // 尺寸补偿取夹角余弦。将反向运动的钝角折算为锐角，避免宽度比例为负数。
+                        return angle > 90 ? 180 - angle : angle;
                     }
                 }
             }
+        }
 
-            return robotAndCamAngle;
+        /// <summary>
+        /// 将中心平面投影夹角转为轮廓和基准线共用的 X 向尺寸比例。角度缺失时沿用原始尺寸。
+        /// </summary>
+        /// <param name="angle">有效角度为 0 到 90 度，NaN 表示无法确定投影夹角。</param>
+        /// <returns>有效角度的余弦，角度无效时返回 1。</returns>
+        internal static double GetRobotAndCamAngleScale(double angle)
+        {
+            return angle >= 0 && angle <= 90 ? Math.Cos(angle * (Math.PI / 180)) : 1;
         }
         //public static double scaleSize = 10; //表示计算过程中的点云放缩因子，1时单位为1mm，10时单位为100um，100时单位为10um
 
