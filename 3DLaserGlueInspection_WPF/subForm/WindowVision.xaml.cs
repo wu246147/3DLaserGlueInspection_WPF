@@ -2482,9 +2482,10 @@ namespace _3DLaserGlueInspection.subForm
 
             try
             {
+                // 图像点转换到中心坐标系,但是要减去中心到传感器外壳的距离，大概20mm
                 if (Vision.TryGetImagePointCenterZ(imagePoint.X + camera.OffsetX, imagePoint.Y + camera.OffsetY,
                     intrinsic, lightToCam, camToCam1, centerToCam1, out double centerZ))
-                    return $"  z:{centerZ * 1000:F3} mm";
+                    return $"  z:{(centerZ - 0.02) * 1000:F3} mm";
             }
             catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException
                 || ex is BadImageFormatException || ex is OpenCvSharpException)

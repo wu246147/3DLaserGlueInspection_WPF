@@ -4400,5 +4400,12 @@ namespace _3DLaserGlueInspection.Resources {
         public static string ResetGlueRoi { get { return ResourceManager.GetString("ResetGlueRoi", resourceCulture); } }
         /// <summary>独立涂胶框使用约束及原图编辑操作的本地化说明。</summary>
         public static string GlueRoiDescription { get { return ResourceManager.GetString("GlueRoiDescription", resourceCulture); } }
+
+        /// <summary>获取图片设置中检测选项子页的标题，按界面语言加载本地化文本。</summary>
+        public static string ImageDetectionOptions {
+            get {
+                return ResourceManager.GetString("ImageDetectionOptions", resourceCulture);
+            }
+        }
     }
 }

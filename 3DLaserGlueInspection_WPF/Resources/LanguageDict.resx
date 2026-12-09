@@ -1578,4 +1578,7 @@
   <data name="GlueRoiDescription" xml:space="preserve">
     <value>在原图上编辑蓝色矩形，可移动和缩放，不可旋转。轮廓提取后仅使用框内点检测涂胶及气泡，基准线不受影响。蓝框应位于原有裁剪范围内；右键启用项可复制配置，右键显示项可重置蓝框。</value>
   </data>
+  <data name="ImageDetectionOptions" xml:space="preserve">
+    <value>检测选项</value>
+  </data>
 </root>

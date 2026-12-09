@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:_3DLaserGlueInspection.subForm"
             xmlns:resx="clr-namespace:_3DLaserGlueInspection.Resources"
         mc:Ignorable="d"
-        Title="{x:Static resx:LanguageDict.DetToolParaSetting}" Height="1024" Width="1286" Loaded="WindowVision_Loaded" Closing="WindowVision_Closing" PreviewKeyDown="WindowVision_PreviewKeyDown">
+        Title="{x:Static resx:LanguageDict.DetToolParaSetting}" Height="1030" Width="1286" Loaded="WindowVision_Loaded" Closing="WindowVision_Closing" PreviewKeyDown="WindowVision_PreviewKeyDown">
 
     <Window.Resources>
 
@@ -50,41 +50,41 @@
                 </GroupBox>
                 <GroupBox x:Name="publicParaGridBox" Grid.Column="1" Header="{x:Static resx:LanguageDict.PublicPara}" Margin="5,166,5,10" Foreground="White">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Grid>
-                        <Label Content="参数数量" ToolTip="当前检测段的参数位置数量；实际图片数量按本批采集数据分别统计。" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top"/>
-                        <TextBox x:Name="imageCountNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,52,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="92" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" TextChanged="imageCountNumericUpDown_TextChanged" />
-                        <Label  Content="2D:" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="0,87,0,0" VerticalAlignment="Top"/>
+                        <Grid>
+                            <Label Content="参数数量" ToolTip="当前检测段的参数位置数量；实际图片数量按本批采集数据分别统计。" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top"/>
+                            <TextBox x:Name="imageCountNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,52,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="92" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" TextChanged="imageCountNumericUpDown_TextChanged" />
+                            <Label  Content="2D:" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="0,87,0,0" VerticalAlignment="Top"/>
 
-                        <Border BorderBrush="White" BorderThickness="1" Margin="2,120,2,0" Height="212" VerticalAlignment="Top">
-                            <Grid  >
-                                <Label  Content="{x:Static resx:LanguageDict.ShowWidth}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="showWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,30,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                <Label  Content="{x:Static resx:LanguageDict.ShowHeight}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,52,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="showHeightNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,80,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                <Label Content="{x:Static resx:LanguageDict.ShowOffsetX}" Target="{Binding ElementName=showOffsetXTextBox}" FontSize="13" Foreground="White" HorizontalAlignment="Center" Margin="0,105,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="showOffsetXTextBox" FontSize="14" Margin="6,130,6,0" Text="0" VerticalAlignment="Top" ToolTip="+ →  /  − ←" InputMethod.IsInputMethodEnabled="False" LostFocus="ShowOffset_LostFocus"/>
-                                <Label Content="{x:Static resx:LanguageDict.ShowOffsetY}" Target="{Binding ElementName=showOffsetYTextBox}" FontSize="13" Foreground="White" HorizontalAlignment="Center" Margin="0,155,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="showOffsetYTextBox" FontSize="14" Margin="6,180,6,0" Text="0" VerticalAlignment="Top" ToolTip="+ ↓  /  − ↑" InputMethod.IsInputMethodEnabled="False" LostFocus="ShowOffset_LostFocus"/>
-                            </Grid>
-                        </Border>
-
-
-                        <Label  Content="3D:" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="0,329,0,0" VerticalAlignment="Top"/>
-                        <Border BorderBrush="White" BorderThickness="1" Margin="2,356,2,0" Height="116" VerticalAlignment="Top" >
-                            <Grid >
-
-                                <Label  Content="{x:Static resx:LanguageDict.ColorUpperLimit}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="colorLimitMaxNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,30,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                <Label  Content="{x:Static resx:LanguageDict.ColorLowerLimit}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,52,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="colorLimitMinNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,80,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                            </Grid>
-                        </Border>
-                        <Label  Content="{x:Static resx:LanguageDict.HandleMagnification}" FontSize="14" Foreground="White" Margin="0,482,0,0" VerticalAlignment="Top" HorizontalAlignment="Center" Width="108"/>
-                        <TextBox x:Name="scaleSizeNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,534,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="92" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                            <Border BorderBrush="White" BorderThickness="1" Margin="2,120,2,0" Height="212" VerticalAlignment="Top">
+                                <Grid  >
+                                    <Label  Content="{x:Static resx:LanguageDict.ShowWidth}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="showWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,30,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                    <Label  Content="{x:Static resx:LanguageDict.ShowHeight}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,52,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="showHeightNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,80,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                    <Label Content="{x:Static resx:LanguageDict.ShowOffsetX}" Target="{Binding ElementName=showOffsetXTextBox}" FontSize="13" Foreground="White" HorizontalAlignment="Center" Margin="0,105,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="showOffsetXTextBox" FontSize="14" Margin="6,130,6,0" Text="0" VerticalAlignment="Top" ToolTip="+ →  /  − ←" InputMethod.IsInputMethodEnabled="False" LostFocus="ShowOffset_LostFocus"/>
+                                    <Label Content="{x:Static resx:LanguageDict.ShowOffsetY}" Target="{Binding ElementName=showOffsetYTextBox}" FontSize="13" Foreground="White" HorizontalAlignment="Center" Margin="0,155,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="showOffsetYTextBox" FontSize="14" Margin="6,180,6,0" Text="0" VerticalAlignment="Top" ToolTip="+ ↓  /  − ↑" InputMethod.IsInputMethodEnabled="False" LostFocus="ShowOffset_LostFocus"/>
+                                </Grid>
+                            </Border>
 
 
+                            <Label  Content="3D:" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="0,329,0,0" VerticalAlignment="Top"/>
+                            <Border BorderBrush="White" BorderThickness="1" Margin="2,356,2,0" Height="116" VerticalAlignment="Top" >
+                                <Grid >
 
-                    </Grid>
+                                    <Label  Content="{x:Static resx:LanguageDict.ColorUpperLimit}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="colorLimitMaxNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,30,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                    <Label  Content="{x:Static resx:LanguageDict.ColorLowerLimit}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,52,0,0" VerticalAlignment="Top"/>
+                                    <TextBox x:Name="colorLimitMinNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,80,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="86" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                </Grid>
+                            </Border>
+                            <Label  Content="{x:Static resx:LanguageDict.HandleMagnification}" FontSize="14" Foreground="White" Margin="0,482,0,0" VerticalAlignment="Top" HorizontalAlignment="Center" Width="108"/>
+                            <TextBox x:Name="scaleSizeNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,534,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="92" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+
+
+
+                        </Grid>
                     </ScrollViewer>
                 </GroupBox>
                 <GroupBox Grid.Column="2" Header="{x:Static resx:LanguageDict.SelectCam}" Margin="5,5,5,0" Height="156" VerticalAlignment="Top" Foreground="White">
@@ -92,10 +92,17 @@
                 </GroupBox>
                 <GroupBox Grid.Column="2" Header="检测位置（参数 ID）" Margin="5,166,5,10" Foreground="White">
                     <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="24"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="38"/>
+                            <RowDefinition Height="24"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
                         <Button x:Name="setImageStartButton" Content="设置涂胶对齐起点…" Margin="5" Click="setImageStartButton_Click" IsEnabled="False"/>
                         <Grid Grid.Row="1" Margin="5,0,23,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
                             <TextBlock Text="参数 ID" HorizontalAlignment="Center"/>
                             <TextBlock Text="图片 ID" Grid.Column="1" HorizontalAlignment="Center"/>
                         </Grid>
@@ -104,7 +111,10 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding Item1}" HorizontalAlignment="Center"/>
                                         <TextBlock Text="{Binding Item2}" Grid.Column="1" HorizontalAlignment="Center"/>
                                     </Grid>
@@ -134,7 +144,7 @@
 
 
 
-                <GroupBox Name="rubbish" Header="{x:Static resx:LanguageDict.Rubbish}" Margin="20,50,233,605">
+                <GroupBox Name="rubbish" Header="{x:Static resx:LanguageDict.Rubbish}" Margin="80,382,0,0" Height="378" VerticalAlignment="Top" HorizontalAlignment="Left" Width="326">
                     <Grid>
                         <CheckBox  x:Name="useDiscreteDenoisingCheck" Content="{x:Static resx:LanguageDict.DiscreteDenoising}" HorizontalAlignment="Left" Margin="60,0,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
                         <Border BorderBrush="White" BorderThickness="1" Margin="47,35,0,0" Height="95" VerticalAlignment="Top" HorizontalAlignment="Left" Width="251">
@@ -147,6 +157,10 @@
                             </Grid>
                         </Border>
                         <Button x:Name="runTrajectoryButton" Content="{x:Static resx:LanguageDict.SimRunning}"      FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="155,153,0,0" Click="runTrajectoryButton_Click"  />
+                        <Label  Content="{x:Static resx:LanguageDict.MinThre}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="60,201,0,0" VerticalAlignment="Top"/>
+                        <TextBox x:Name="threNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="182,204,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                        <Label  Content="{x:Static resx:LanguageDict.MinimumWidth}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="60,237,0,0" VerticalAlignment="Top"/>
+                        <TextBox x:Name="laserMinWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="182,240,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
 
                     </Grid>
 
@@ -158,281 +172,344 @@
             <Grid Grid.Column="2" Margin="5,5,5,5" Background="#FF2A3440">
                 <TabControl Background="#00000000" Foreground="White" BorderBrush="#FF2A3440">
                     <TabItem Header="{x:Static resx:LanguageDict.PictureSet}" Template="{StaticResource TabItemTemplate}" Foreground="White" Background="#FF2A3440" FontSize="14">
-                        <ScrollViewer
-                             CanContentScroll="True"
-                             VerticalScrollBarVisibility="Auto"
-                            >
-                            <Grid Name="imageSetGrid">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <CheckBox  x:Name="outlineCheck" Content="{x:Static resx:LanguageDict.ContourDet}" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" >
-                                </CheckBox>
-                                <Label  Content="{x:Static resx:LanguageDict.MinThre}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,32,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="threNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="132,35,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                <Label  Content="{x:Static resx:LanguageDict.MinimumWidth}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,68,0,0" VerticalAlignment="Top"/>
-                                <TextBox x:Name="laserMinWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="132,71,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-
-                                <CheckBox  x:Name="singleFrameCheck" Content="{x:Static resx:LanguageDict.SingleFrameDet}" HorizontalAlignment="Left" Margin="10,71,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Visibility="Hidden"/>
-                                <StackPanel Margin="5,133,10,24" VerticalAlignment="Top">
-                                    <TextBlock Text="{x:Static resx:LanguageDict.YellowRange}" FontSize="14" Foreground="White" Margin="5,0,0,4" />
-                                <Border BorderBrush="White" BorderThickness="1">
-                                    <Grid x:Name="toleranceRangeGrid">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="36" />
-                                            <RowDefinition Height="38" />
-                                        </Grid.RowDefinitions>
-                                        <Grid x:Name="wholeGlueWidthRangeGrid" Height="36">
-                                            <Grid.Style>
-                                                <Style TargetType="Grid">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                    <Style.Triggers>
-                                                        <MultiDataTrigger>
-                                                            <MultiDataTrigger.Conditions>
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
-                                                            </MultiDataTrigger.Conditions>
-                                                            <Setter Property="Visibility" Value="Collapsed" />
-                                                        </MultiDataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Grid.Style>
-                                            <Label Content="{x:Static resx:LanguageDict.GlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0"/>
-                                            <TextBox x:Name="glueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0"/>
-                                            <TextBox x:Name="glueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        </Grid>
-                                        <Grid x:Name="leftGlueWidthRangeGrid" Grid.Row="1" Height="36">
-                                            <Grid.Style>
-                                                <Style TargetType="Grid">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Style.Triggers>
-                                                        <MultiDataTrigger>
-                                                            <MultiDataTrigger.Conditions>
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
-                                                                <Condition Binding="{Binding SelectedIndex, ElementName=glueWidthSideComboBox}" Value="0" />
-                                                            </MultiDataTrigger.Conditions>
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                        </MultiDataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Grid.Style>
-                                            <Label Content="{x:Static resx:LanguageDict.LeftGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0"/>
-                                            <TextBox x:Name="leftGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="90,6,0,0" Text="0" VerticalAlignment="Top" Width="60" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="151,4,0,0"/>
-                                            <TextBox x:Name="leftGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="176,6,0,0" Text="0" VerticalAlignment="Top" Width="62" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        </Grid>
-                                        <Grid x:Name="rightGlueWidthRangeGrid" Grid.Row="2" Height="36">
-                                            <Grid.Style>
-                                                <Style TargetType="Grid">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Style.Triggers>
-                                                        <MultiDataTrigger>
-                                                            <MultiDataTrigger.Conditions>
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
-                                                                <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
-                                                                <Condition Binding="{Binding SelectedIndex, ElementName=glueWidthSideComboBox}" Value="1" />
-                                                            </MultiDataTrigger.Conditions>
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                        </MultiDataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Grid.Style>
-                                            <Label Content="{x:Static resx:LanguageDict.RightGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0"/>
-                                            <TextBox x:Name="rightGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="90,6,0,0" Text="0" VerticalAlignment="Top" Width="60" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="151,4,0,0"/>
-                                            <TextBox x:Name="rightGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="176,6,0,0" Text="0" VerticalAlignment="Top" Width="62" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        </Grid>
-                                        <Label Grid.Row="3" Content="{x:Static resx:LanguageDict.GlueHeight}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0"/>
-                                        <TextBox Grid.Row="3" x:Name="glueHeightMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        <Label Grid.Row="3" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0"/>
-                                        <TextBox Grid.Row="3" x:Name="glueHeightMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        <Label Grid.Row="4" Content="{x:Static resx:LanguageDict.Area}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0"/>
-                                        <TextBox Grid.Row="4" x:Name="glueAreaMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                        <Label Grid.Row="4" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0"/>
-                                        <TextBox Grid.Row="4" x:Name="glueAreaMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                    </Grid>
-                                </Border>
-                                    <TextBlock Text="{x:Static resx:LanguageDict.GreenRange}" FontSize="14" Foreground="White" Margin="5,12,0,4" />
-                                    <Border BorderBrush="White" BorderThickness="1">
-                                        <Grid x:Name="greenToleranceRangeGrid" ToolTip="{x:Static resx:LanguageDict.GreenRangeDescription}">
+                        <Grid Name="imageSetGrid">
+                            <TabControl SelectedIndex="0" Foreground="White">
+                                <TabControl.Resources>
+                                    <Style x:Key="ImageSettingsTabItemStyle" TargetType="{x:Type TabItem}">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                        <Setter Property="Foreground" Value="#FFC2CDD9"/>
+                                        <Setter Property="FontSize" Value="12"/>
+                                        <Setter Property="MinHeight" Value="24"/>
+                                        <Setter Property="MinWidth" Value="74"/>
+                                        <Setter Property="Padding" Value="10,2"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="{x:Type TabItem}">
+                                                    <!-- 将间距放在模板内部，保留 TabPanel 排列后的选中描边。 -->
+                                                    <Border x:Name="TabBorder" Margin="0,0,6,0" Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                                            CornerRadius="5" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                                                        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                          TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="TabBorder" Property="Background" Value="#FF344354"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="TabBorder" Property="Background" Value="#FF31485E"/>
+                                                            <Setter TargetName="TabBorder" Property="BorderBrush" Value="#FF6A92B9"/>
+                                                            <Setter Property="Foreground" Value="#FFF2F7FC"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                            <Setter TargetName="TabBorder" Property="BorderBrush" Value="#FF9AC3EB"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsEnabled" Value="False">
+                                                            <Setter TargetName="TabBorder" Property="Opacity" Value="0.75"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </TabControl.Resources>
+                                <TabControl.Template>
+                                    <ControlTemplate TargetType="{x:Type TabControl}">
+                                        <Grid KeyboardNavigation.TabNavigation="Local" SnapsToDevicePixels="True">
                                             <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="36" />
-                                                <RowDefinition Height="38" />
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
                                             </Grid.RowDefinitions>
-                                            <Grid x:Name="greenWholeGlueWidthRangeGrid" Height="36" Visibility="{Binding Visibility, ElementName=wholeGlueWidthRangeGrid}">
-                                                <Label Content="{x:Static resx:LanguageDict.GlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0" />
-                                                <TextBox x:Name="greenGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                                <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0" />
-                                                <TextBox x:Name="greenGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            </Grid>
-                                            <Grid x:Name="greenLeftGlueWidthRangeGrid" Grid.Row="1" Height="36" Visibility="{Binding Visibility, ElementName=leftGlueWidthRangeGrid}">
-                                                <Label Content="{x:Static resx:LanguageDict.LeftGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0" />
-                                                <TextBox x:Name="greenLeftGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="90,6,0,0" Text="0" VerticalAlignment="Top" Width="60" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                                <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="151,4,0,0" />
-                                                <TextBox x:Name="greenLeftGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="176,6,0,0" Text="0" VerticalAlignment="Top" Width="62" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            </Grid>
-                                            <Grid x:Name="greenRightGlueWidthRangeGrid" Grid.Row="2" Height="36" Visibility="{Binding Visibility, ElementName=rightGlueWidthRangeGrid}">
-                                                <Label Content="{x:Static resx:LanguageDict.RightGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0" />
-                                                <TextBox x:Name="greenRightGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="90,6,0,0" Text="0" VerticalAlignment="Top" Width="60" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                                <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="151,4,0,0" />
-                                                <TextBox x:Name="greenRightGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="176,6,0,0" Text="0" VerticalAlignment="Top" Width="62" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            </Grid>
-                                            <Label Grid.Row="3" Content="{x:Static resx:LanguageDict.GlueHeight}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0" />
-                                            <TextBox Grid.Row="3" x:Name="greenGlueHeightMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Grid.Row="3" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0" />
-                                            <TextBox Grid.Row="3" x:Name="greenGlueHeightMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Grid.Row="4" Content="{x:Static resx:LanguageDict.Area}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,4,0,0" />
-                                            <TextBox Grid.Row="4" x:Name="greenGlueAreaMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="71,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label Grid.Row="4" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="142,4,0,0" />
-                                            <TextBox Grid.Row="4" x:Name="greenGlueAreaMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="167,6,0,0" Text="0" VerticalAlignment="Top" Width="71" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                            <Border Margin="0,5,0,0" Padding="12,0,8,5" BorderBrush="#FF435365" BorderThickness="0,0,0,1">
+                                                <TabPanel IsItemsHost="True" HorizontalAlignment="Left"
+                                                          KeyboardNavigation.TabIndex="1" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                            </Border>
+                                            <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"
+                                                              KeyboardNavigation.TabIndex="2" KeyboardNavigation.DirectionalNavigation="Contained"/>
                                         </Grid>
-                                    </Border>
-                                </StackPanel>
-                                <Grid Grid.Row="1" Margin="5,0,10,0" Height="185" VerticalAlignment="Top" Visibility="Visible">
-                                    <Border BorderBrush="White" BorderThickness="1" Height="83" VerticalAlignment="Top" Margin="0,33,0,0">
-                                        <Grid Name="cropGrid" ShowGridLines="True" Height="85" VerticalAlignment="Top" Margin="0,-1,0,0">
-                                            <Label  Content="{x:Static resx:LanguageDict.HorizontalRange}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,9,0,0"/>
-                                            <TextBox x:Name="leftRangeMinNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="71,11,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="46" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label  Content="~" FontSize="14" Foreground="White"  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,9,0,0"/>
-                                            <TextBox x:Name="leftRangeMaxNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="144,11,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="44" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label  Content="{x:Static resx:LanguageDict.VerticalRange}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,45,0,0"/>
-                                            <TextBox x:Name="topRangeMinNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="71,47,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="46" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label  Content="~" FontSize="14" Foreground="White"  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,45,0,0"/>
-                                            <TextBox x:Name="topRangeMaxNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="144,47,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="44" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Label x:Name="roiWidthLabel" Content="-- mm" FontSize="14" Foreground="White" Margin="0,9,4,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-                                            <Label x:Name="roiHeightLabel" Content="-- mm" FontSize="14" Foreground="White" Margin="0,47,4,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-
-                                        </Grid>
-                                    </Border>
-                                    <CheckBox  x:Name="useCroppintCheck" Content="{x:Static resx:LanguageDict.EnableCropping}" HorizontalAlignment="Left" Margin="10,8,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                    <CheckBox x:Name="showRangeCheck" Content="{x:Static resx:LanguageDict.ShowRange}" HorizontalAlignment="Left" Margin="127,8,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="showRangeCheck_Checked" Unchecked="showRangeCheck_Checked" />
-                                    <StackPanel Margin="10,123,0,0" VerticalAlignment="Top" ToolTip="{x:Static resx:LanguageDict.GlueRoiDescription}">
-                                        <CheckBox x:Name="useGlueRoiCheck" Content="{x:Static resx:LanguageDict.EnableGlueRoi}" FontSize="14" Foreground="White" />
-                                        <CheckBox x:Name="showGlueRoiCheck" Content="{x:Static resx:LanguageDict.ShowGlueRoi}" FontSize="14" Foreground="White" Margin="0,10,0,0" Checked="ShowGlueRoi_Checked" Unchecked="ShowGlueRoi_Checked" />
-                                    </StackPanel>
-                                </Grid>
-
-
-                                <CheckBox  x:Name="_3DCloudDetCheck" Content="{x:Static resx:LanguageDict._3DGluingDetection}" HorizontalAlignment="Left" Margin="5,108,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                <Grid x:Name="imageSetOther" Grid.Row="1" Margin="0,515,0,0">
-                                    <Label  Content="{x:Static resx:LanguageDict.CameraAndMovementDirectionAngle}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Width="183" Height="55" Margin="0,12,0,0" VerticalAlignment="Top" Grid.ColumnSpan="2"/>
-                                    <TextBox x:Name="robotAndCamAngleNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="188,27,0,0" TextWrapping="Wrap" Text="0" Width="75" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" VerticalAlignment="Top" />
-                                    <CheckBox  x:Name="isUseAngleOptCheck" Content="{x:Static resx:LanguageDict.UseAngleOptimization}" HorizontalAlignment="Left" Margin="10,70,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                    <Button x:Name="runOutLineButton" Content="{x:Static resx:LanguageDict.SingleFrameContourDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="10,122,0,0" Click="runOutLineButton_Click"/>
-                                    <Label x:Name="runTimeLabel" Content="-- ms" FontSize="14" Foreground="White" Margin="0,120,25,0" VerticalAlignment="Top" HorizontalAlignment="Right" Grid.Column="1"/>
-                                    <Button x:Name="get3DDataButton" Content="{x:Static resx:LanguageDict._3DPointCloudExtraction}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="10,163,0,0" Click="get3DDataButton_Click"/>
-                                    <Button x:Name="runButton" Content="{x:Static resx:LanguageDict._3DGluingFrameDetection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="10,204,0,0" Click="runButton_Click2"/>
-                                    <CheckBox  x:Name="saveCloudPointCheck" Content="{x:Static resx:LanguageDict.SavePointCloud}" HorizontalAlignment="Left" Margin="173,167,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="saveCloudPointCheck_Checked" Unchecked="saveCloudPointCheck_Checked" />
-
-                                    <Border BorderBrush="White" BorderThickness="1" Height="365" Margin="5,244,10,0" VerticalAlignment="Top" Grid.ColumnSpan="2">
-                                        <Grid x:Name="correctionGrid" ShowGridLines="True" >
-                                            <Button x:Name="correctionButton" Content="{x:Static resx:LanguageDict.SizeCorrection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="6,220,0,0" Click="correctionButton_Click"/>
-                                            <Label Content="{x:Static resx:LanguageDict.CorrectionX}" FontSize="14" Foreground="White" Margin="0,10,99,0" VerticalAlignment="Top" HorizontalAlignment="Right" Width="153"/>
-                                            <Label Content="{x:Static resx:LanguageDict.CorrectionY}" FontSize="14" Foreground="White" Margin="0,45,99,0" VerticalAlignment="Top" HorizontalAlignment="Right" Width="153"/>
-                                            <Label Content="{x:Static resx:LanguageDict.ActuallyGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Right" Width="153" Margin="0,78,99,0" VerticalAlignment="Top"/>
-                                            <Label Content="{x:Static resx:LanguageDict.ActualLeftGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Right" Width="153" Margin="0,113,99,0" VerticalAlignment="Top"/>
-                                            <Label Content="{x:Static resx:LanguageDict.ActualRightGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Right" Width="153" Margin="0,148,99,0" VerticalAlignment="Top"/>
-                                            <Label Content="{x:Static resx:LanguageDict.ActuallyGlueHeight}" FontSize="14" Foreground="White" Margin="0,183,99,0" VerticalAlignment="Top" HorizontalAlignment="Right" Width="153"/>
-                                            <TextBox x:Name="correctionScaleSizeXNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,10,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
-                                            <TextBox x:Name="correctionScaleSizeYNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,45,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
-                                            <TextBox x:Name="actualGlueWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,80,0,0" TextWrapping="Wrap" Text="0" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
-                                            <TextBox x:Name="actualLeftGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,115,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <TextBox x:Name="actualRightGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,150,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <TextBox x:Name="actualGlueHeightNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,185,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
-                                            <Button x:Name="correctionRangeButton" Content="{x:Static resx:LanguageDict.RangeSizeCorrection}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="6,255,0,0" Click="correctionRangeButton_Click" ToolTip="{x:Static resx:LanguageDict.RangeSizeCorrectionDescription}" ToolTipService.ShowOnDisabled="True">
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsChecked, ElementName=coefficientSharingCheck}" Value="True">
+                                    </ControlTemplate>
+                                </TabControl.Template>
+                                <TabItem Header="{x:Static resx:LanguageDict.DetRange}" Style="{StaticResource ImageSettingsTabItemStyle}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Margin="5,10,5,10">
+                                            <TextBlock Text="{x:Static resx:LanguageDict.YellowRange}" FontSize="14" Foreground="White" Margin="5,0,0,5" />
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid x:Name="toleranceRangeGrid">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="36" />
+                                                        <RowDefinition Height="38" />
+                                                    </Grid.RowDefinitions>
+                                                    <Grid x:Name="wholeGlueWidthRangeGrid" Height="36">
+                                                        <Grid.Style>
+                                                            <Style TargetType="Grid">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Grid.Style>
+                                                        <Label Content="{x:Static resx:LanguageDict.GlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                        <TextBox x:Name="glueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0"/>
+                                                        <TextBox x:Name="glueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Grid x:Name="leftGlueWidthRangeGrid" Grid.Row="1" Height="36">
+                                                        <Grid.Style>
+                                                            <Style TargetType="Grid">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding SelectedIndex, ElementName=glueWidthSideComboBox}" Value="0" />
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Grid.Style>
+                                                        <Label Content="{x:Static resx:LanguageDict.LeftGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                        <TextBox x:Name="leftGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0"/>
+                                                        <TextBox x:Name="leftGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Grid x:Name="rightGlueWidthRangeGrid" Grid.Row="2" Height="36">
+                                                        <Grid.Style>
+                                                            <Style TargetType="Grid">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding SelectedIndex, ElementName=glueWidthSideComboBox}" Value="1" />
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Grid.Style>
+                                                        <Label Content="{x:Static resx:LanguageDict.RightGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                        <TextBox x:Name="rightGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0"/>
+                                                        <TextBox x:Name="rightGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Label Grid.Row="3" Content="{x:Static resx:LanguageDict.GlueHeight}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                    <TextBox Grid.Row="3" x:Name="glueHeightMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="3" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0"/>
+                                                    <TextBox Grid.Row="3" x:Name="glueHeightMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="4" Content="{x:Static resx:LanguageDict.Area}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                    <TextBox Grid.Row="4" x:Name="glueAreaMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="4" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0"/>
+                                                    <TextBox Grid.Row="4" x:Name="glueAreaMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock Text="{x:Static resx:LanguageDict.GreenRange}" FontSize="14" Foreground="White" Margin="5,12,0,5" />
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid x:Name="greenToleranceRangeGrid" ToolTip="{x:Static resx:LanguageDict.GreenRangeDescription}">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="36" />
+                                                        <RowDefinition Height="38" />
+                                                    </Grid.RowDefinitions>
+                                                    <Grid x:Name="greenWholeGlueWidthRangeGrid" Height="36" Visibility="{Binding Visibility, ElementName=wholeGlueWidthRangeGrid}">
+                                                        <Label Content="{x:Static resx:LanguageDict.GlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                        <TextBox x:Name="greenGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0" />
+                                                        <TextBox x:Name="greenGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Grid x:Name="greenLeftGlueWidthRangeGrid" Grid.Row="1" Height="36" Visibility="{Binding Visibility, ElementName=leftGlueWidthRangeGrid}">
+                                                        <Label Content="{x:Static resx:LanguageDict.LeftGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                        <TextBox x:Name="greenLeftGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0" />
+                                                        <TextBox x:Name="greenLeftGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Grid x:Name="greenRightGlueWidthRangeGrid" Grid.Row="2" Height="36" Visibility="{Binding Visibility, ElementName=rightGlueWidthRangeGrid}">
+                                                        <Label Content="{x:Static resx:LanguageDict.RightGlueWidth}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                        <TextBox x:Name="greenRightGlueWidthMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Label Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0" />
+                                                        <TextBox x:Name="greenRightGlueWidthMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    </Grid>
+                                                    <Label Grid.Row="3" Content="{x:Static resx:LanguageDict.GlueHeight}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                    <TextBox Grid.Row="3" x:Name="greenGlueHeightMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="3" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0" />
+                                                    <TextBox Grid.Row="3" x:Name="greenGlueHeightMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="4" Content="{x:Static resx:LanguageDict.Area}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="5,0,0,0" />
+                                                    <TextBox Grid.Row="4" x:Name="greenGlueAreaMinNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="96,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                    <Label Grid.Row="4" Content="~" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="161,0,0,0" />
+                                                    <TextBox Grid.Row="4" x:Name="greenGlueAreaMaxNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="184,0,0,0" Text="0" VerticalAlignment="Center" Width="65" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock Text="{x:Static resx:LanguageDict.SizeCorrection}" FontSize="14" Foreground="White" Margin="5,12,0,5"/>
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid x:Name="correctionGrid">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" MinHeight="280"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                        <Button x:Name="correctionButton" Content="{x:Static resx:LanguageDict.SizeCorrection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="6,220,0,0" Click="correctionButton_Click"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.CorrectionX}" FontSize="14" Foreground="White" Margin="5,8,0,0" VerticalAlignment="Top"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.CorrectionY}" FontSize="14" Foreground="White" Margin="5,43,0,0" VerticalAlignment="Top"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActuallyGlueWidth}" FontSize="14" Foreground="White" Margin="5,78,0,0" VerticalAlignment="Top"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActualLeftGlueWidth}" FontSize="14" Foreground="White" Margin="5,113,0,0" VerticalAlignment="Top"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActualRightGlueWidth}" FontSize="14" Foreground="White" Margin="5,148,0,0" VerticalAlignment="Top"/>
+                                                        <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActuallyGlueHeight}" FontSize="14" Foreground="White" Margin="5,183,0,0" VerticalAlignment="Top"/>
+                                                        <TextBox x:Name="correctionScaleSizeXNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,10,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
+                                                        <TextBox x:Name="correctionScaleSizeYNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,45,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
+                                                        <TextBox x:Name="actualGlueWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,80,0,0" TextWrapping="Wrap" Text="0" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
+                                                        <TextBox x:Name="actualLeftGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,115,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <TextBox x:Name="actualRightGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,150,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <TextBox x:Name="actualGlueHeightNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,185,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                                                        <Button x:Name="correctionRangeButton" Content="{x:Static resx:LanguageDict.RangeSizeCorrection}" FontSize="14" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="6,255,0,0" Click="correctionRangeButton_Click" ToolTip="{x:Static resx:LanguageDict.RangeSizeCorrectionDescription}" ToolTipService.ShowOnDisabled="True">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=coefficientSharingCheck}" Value="True">
+                                                                            <Setter Property="IsEnabled" Value="False" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+                                                        <Button x:Name="correctionRangeInitButton" Content="{x:Static resx:LanguageDict.RangeSizeCorrectionInit}" FontSize="12" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="125" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="132,255,0,0" Click="correctionRangeInitButton_Click" ToolTip="{x:Static resx:LanguageDict.RangeSizeCorrectionInitDescription}" ToolTipService.ShowOnDisabled="True">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=coefficientSharingCheck}" Value="True">
+                                                                            <Setter Property="IsEnabled" Value="False" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+                                                        <TextBlock Grid.Row="1" x:Name="correctionRangeStatusText" Text="-" FontSize="14" Foreground="White" Margin="6,5,6,0" VerticalAlignment="Top" TextWrapping="Wrap" />
+                                                        <CheckBox Grid.Row="2" x:Name="coefficientSharingCheck" Content="{x:Static resx:LanguageDict.CommonCorrectionCoefficient}" HorizontalAlignment="Left" Margin="6,10,6,10" VerticalAlignment="Top" FontSize="14" Foreground="White" IsChecked="True" />
+                                                        <Button x:Name="correctionInitButton" Content="矫正初始化" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="145,220,0,0" Click="correctionInitButton_Click"/>
+                                                    </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </TabItem>
+                                <TabItem Header="{x:Static resx:LanguageDict.ImageDetectionOptions}" Style="{StaticResource ImageSettingsTabItemStyle}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel Margin="5,10,5,10">
+                                            <CheckBox x:Name="outlineCheck" Content="{x:Static resx:LanguageDict.ContourDet}" Margin="5,0,5,6" HorizontalAlignment="Left" FontSize="14" Foreground="White"/>
+                                            <CheckBox x:Name="_3DCloudDetCheck" Content="{x:Static resx:LanguageDict._3DGluingDetection}" Margin="5,0,5,6" HorizontalAlignment="Left" FontSize="14" Foreground="White"/>
+                                            <CheckBox x:Name="singleFrameCheck" Content="{x:Static resx:LanguageDict.SingleFrameDet}" Margin="5,0,5,6" HorizontalAlignment="Left" FontSize="14" Foreground="White" Visibility="Collapsed"/>
+                                            <WrapPanel Margin="5,8,5,0">
+                                                <CheckBox x:Name="useCroppintCheck" Content="{x:Static resx:LanguageDict.EnableCropping}" Margin="0,0,12,5" FontSize="14" Foreground="White"/>
+                                                <CheckBox x:Name="showRangeCheck" Content="{x:Static resx:LanguageDict.ShowRange}" Margin="0,0,0,5" FontSize="14" Foreground="White" Checked="showRangeCheck_Checked" Unchecked="showRangeCheck_Checked"/>
+                                            </WrapPanel>
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid Name="cropGrid" Margin="5,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" MinHeight="34"/>
+                                                        <RowDefinition Height="Auto" MinHeight="34"/>
+                                                    </Grid.RowDefinitions>
+                                                    <Label Content="{x:Static resx:LanguageDict.HorizontalRange}" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBox x:Name="leftRangeMinNumericUpDown" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <Label Grid.Column="2" Content="~" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBox x:Name="leftRangeMaxNumericUpDown" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <Label x:Name="roiWidthLabel" Grid.Column="4" Content="-- mm" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                    <Label Grid.Row="1" Content="{x:Static resx:LanguageDict.VerticalRange}" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBox x:Name="topRangeMinNumericUpDown" Grid.Row="1" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <Label Grid.Row="1" Grid.Column="2" Content="~" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                    <TextBox x:Name="topRangeMaxNumericUpDown" Grid.Row="1" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <Label x:Name="roiHeightLabel" Grid.Row="1" Grid.Column="4" Content="-- mm" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel Margin="5,8,5,0" ToolTip="{x:Static resx:LanguageDict.GlueRoiDescription}">
+                                                <CheckBox x:Name="useGlueRoiCheck" Content="{x:Static resx:LanguageDict.EnableGlueRoi}" FontSize="14" Foreground="White"/>
+                                                <CheckBox x:Name="showGlueRoiCheck" Content="{x:Static resx:LanguageDict.ShowGlueRoi}" FontSize="14" Foreground="White" Margin="0,6,0,0" Checked="ShowGlueRoi_Checked" Unchecked="ShowGlueRoi_Checked"/>
+                                            </StackPanel>
+                                            <WrapPanel Margin="5,12,5,0">
+                                                <CheckBox x:Name="useBaseLineDetCheck" Content="{x:Static resx:LanguageDict.useBaseLineDet}" Margin="0,0,12,5" FontSize="14" Foreground="White"/>
+                                                <CheckBox x:Name="useHalfGlueWidthCheck" Content="{x:Static resx:LanguageDict.HalfGlueWidthDetection}" Margin="0,0,0,5" FontSize="14" Foreground="White" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.HalfGlueWidthDescription}" ToolTipService.ShowOnDisabled="True"/>
+                                            </WrapPanel>
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid Name="baseLineGrid" Height="190">
+                                                    <Label  Content="mm" FontSize="14" Foreground="White" Margin="0,46,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
+                                                    <CheckBox  x:Name="showBaseLineDetRegion" Content="{x:Static resx:LanguageDict.ShowBaseLineDetRegion}" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="showBaseLineDetRegion_Checked" Unchecked="showBaseLineDetRegion_Checked" />
+                                                    <Button x:Name="runBaseLineCheck" Content="{x:Static resx:LanguageDict.BaseLineDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="130,10,0,0" Visibility="Hidden"/>
+                                                    <Label  Content="{x:Static resx:LanguageDict.ignoreHigh}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,45,0,0" VerticalAlignment="Top"/>
+                                                    <TextBox x:Name="IgnoreHighNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="130,48,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
+                                                    <Label Content="{x:Static resx:LanguageDict.BaseLineRangeLower}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,80,0,0" VerticalAlignment="Top"/>
+                                                    <TextBox x:Name="baseLineRangeLowerNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="130,83,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.BaseLineRangeDescription}" />
+                                                    <Label Content="mm" FontSize="14" Foreground="White" Margin="0,81,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
+                                                    <Label Content="{x:Static resx:LanguageDict.BaseLineRangeUpper}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,115,0,0" VerticalAlignment="Top"/>
+                                                    <TextBox x:Name="baseLineRangeUpperNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="130,118,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.BaseLineRangeDescription}" />
+                                                    <Label Content="mm" FontSize="14" Foreground="White" Margin="0,116,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
+                                                    <Label Content="{x:Static resx:LanguageDict.GlueWidthSide}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,150,0,0" VerticalAlignment="Top"/>
+                                                    <ComboBox x:Name="glueWidthSideComboBox" HorizontalAlignment="Left" Margin="130,153,0,0" VerticalAlignment="Top" Width="110" Height="24" FontSize="14" SelectedIndex="0" ToolTip="{x:Static resx:LanguageDict.HalfGlueWidthDescription}">
+                                                        <ComboBox.Style>
+                                                            <Style TargetType="ComboBox">
                                                                 <Setter Property="IsEnabled" Value="False" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button x:Name="correctionRangeInitButton" Content="{x:Static resx:LanguageDict.RangeSizeCorrectionInit}" FontSize="12" Foreground="White" HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="125" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="132,255,0,0" Click="correctionRangeInitButton_Click" ToolTip="{x:Static resx:LanguageDict.RangeSizeCorrectionInitDescription}" ToolTipService.ShowOnDisabled="True">
-                                                <Button.Style>
-                                                    <Style TargetType="Button">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsChecked, ElementName=coefficientSharingCheck}" Value="True">
-                                                                <Setter Property="IsEnabled" Value="False" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <TextBlock x:Name="correctionRangeStatusText" Text="-" FontSize="14" Foreground="White" Margin="6,287,6,0" VerticalAlignment="Top" TextWrapping="Wrap" />
-                                            <CheckBox  x:Name="coefficientSharingCheck" Content="{x:Static resx:LanguageDict.CommonCorrectionCoefficient}" HorizontalAlignment="Left" Margin="6,331,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" IsChecked="True" />
-                                            <Button x:Name="correctionInitButton" Content="矫正初始化" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="145,220,0,0" Click="correctionInitButton_Click"/>
-                                        </Grid>
-                                    </Border>
-
-                                </Grid>
-                                <CheckBox x:Name="useBaseLineDetCheck" Grid.Row="1" Content="{x:Static resx:LanguageDict.useBaseLineDet}" HorizontalAlignment="Left" Margin="5,190,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                <CheckBox x:Name="useHalfGlueWidthCheck" Grid.Row="1" Content="{x:Static resx:LanguageDict.HalfGlueWidthDetection}" HorizontalAlignment="Left" Margin="145,190,0,0" VerticalAlignment="Top" FontSize="12" Foreground="White" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.HalfGlueWidthDescription}" ToolTipService.ShowOnDisabled="True" />
-                                <Grid Name="baseLineGrid" Grid.Row="1" Margin="5,185,10,0" Height="230" VerticalAlignment="Top" Visibility="Visible">
-                                    <Border BorderBrush="White" BorderThickness="1" Margin="0,33,0,0">
-                                        <Grid Margin="0,0,0,0"  Visibility="Visible">
-                                            <Label  Content="mm" FontSize="14" Foreground="White" Margin="0,46,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-                                            <CheckBox  x:Name="showBaseLineDetRegion" Content="{x:Static resx:LanguageDict.ShowBaseLineDetRegion}" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="showBaseLineDetRegion_Checked" Unchecked="showBaseLineDetRegion_Checked" />
-                                            <Button x:Name="runBaseLineCheck" Content="{x:Static resx:LanguageDict.BaseLineDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="130,10,0,0" Visibility="Hidden"/>
-                                            <Label  Content="{x:Static resx:LanguageDict.ignoreHigh}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="10,45,0,0" VerticalAlignment="Top"/>
-                                            <TextBox x:Name="IgnoreHighNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="130,48,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
-                                            <Label Content="{x:Static resx:LanguageDict.BaseLineRangeLower}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,80,0,0" VerticalAlignment="Top"/>
-                                            <TextBox x:Name="baseLineRangeLowerNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="130,83,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.BaseLineRangeDescription}" />
-                                            <Label Content="mm" FontSize="14" Foreground="White" Margin="0,81,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-                                            <Label Content="{x:Static resx:LanguageDict.BaseLineRangeUpper}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,115,0,0" VerticalAlignment="Top"/>
-                                            <TextBox x:Name="baseLineRangeUpperNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="130,118,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.BaseLineRangeDescription}" />
-                                            <Label Content="mm" FontSize="14" Foreground="White" Margin="0,116,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-                                            <Label Content="{x:Static resx:LanguageDict.GlueWidthSide}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,150,0,0" VerticalAlignment="Top"/>
-                                            <ComboBox x:Name="glueWidthSideComboBox" HorizontalAlignment="Left" Margin="130,153,0,0" VerticalAlignment="Top" Width="110" Height="24" FontSize="14" SelectedIndex="0" ToolTip="{x:Static resx:LanguageDict.HalfGlueWidthDescription}">
-                                                <ComboBox.Style>
-                                                    <Style TargetType="ComboBox">
-                                                        <Setter Property="IsEnabled" Value="False" />
-                                                        <Style.Triggers>
-                                                            <MultiDataTrigger>
-                                                                <MultiDataTrigger.Conditions>
-                                                                    <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
-                                                                    <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
-                                                                </MultiDataTrigger.Conditions>
-                                                                <Setter Property="IsEnabled" Value="True" />
-                                                            </MultiDataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ComboBox.Style>
-                                                <ComboBoxItem Content="{x:Static resx:LanguageDict.GlueWidthSideLeft}" />
-                                                <ComboBoxItem Content="{x:Static resx:LanguageDict.GlueWidthSideRight}" />
-                                            </ComboBox>
-                                        </Grid>
-                                    </Border>
-
-                                </Grid>
-
-                                <!-- 气泡检测参数：每个图像参数可单独启用，并设置点间最小间隔。 -->
-                                <CheckBox x:Name="useBubbleDetCheck" Grid.Row="1" Content="{x:Static resx:LanguageDict.EnableBubbleDetection}" HorizontalAlignment="Left" Margin="5,428,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                <Grid x:Name="bubbleGrid" Grid.Row="1" Margin="5,423,10,0" Height="83" VerticalAlignment="Top" Visibility="Visible">
-                                    <Border BorderBrush="White" BorderThickness="1" Margin="0,33,0,0">
-                                        <Grid Margin="0,0,0,0"  Visibility="Visible">
-                                            <Label  Content="mm" FontSize="14" Foreground="White" Margin="0,10,9,0" VerticalAlignment="Top" HorizontalAlignment="Right"/>
-                                            <Label Content="{x:Static resx:LanguageDict.BubblePointMinimumDistance}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Margin="10,10,0,0" VerticalAlignment="Top"/>
-                                            <TextBox x:Name="bubblePointMinDistanceNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="130,10,0,0" TextWrapping="Wrap" Text="0" Width="70" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
-                                        </Grid>
-                                    </Border>
-
-                                </Grid>
-
-
-                            </Grid>
-                        </ScrollViewer>
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useBaseLineDetCheck}" Value="True" />
+                                                                            <Condition Binding="{Binding IsChecked, ElementName=useHalfGlueWidthCheck}" Value="True" />
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="IsEnabled" Value="True" />
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ComboBox.Style>
+                                                        <ComboBoxItem Content="{x:Static resx:LanguageDict.GlueWidthSideLeft}" />
+                                                        <ComboBoxItem Content="{x:Static resx:LanguageDict.GlueWidthSideRight}" />
+                                                    </ComboBox>
+                                                </Grid>
+                                            </Border>
+                                            <!-- 每个图像参数可单独启用气泡检测，并设置点间最小间隔。 -->
+                                            <CheckBox x:Name="useBubbleDetCheck" Content="{x:Static resx:LanguageDict.EnableBubbleDetection}" Margin="5,12,5,5" HorizontalAlignment="Left" FontSize="14" Foreground="White"/>
+                                            <Border BorderBrush="White" BorderThickness="1">
+                                                <Grid x:Name="bubbleGrid" Margin="5,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="70"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Label Content="{x:Static resx:LanguageDict.BubblePointMinimumDistance}" Foreground="White" FontSize="14" VerticalAlignment="Center"/>
+                                                    <TextBox x:Name="bubblePointMinDistanceNumericUpDown" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <Label Grid.Column="2" Content="mm" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                            <Grid x:Name="imageSetOther" Margin="0,12,0,0">
+                                                    <Label  Content="{x:Static resx:LanguageDict.CameraAndMovementDirectionAngle}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Width="183" Height="55" VerticalAlignment="Top" Margin="5,0,0,0"/>
+                                                    <TextBox x:Name="robotAndCamAngleNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="188,15,0,0" TextWrapping="Wrap" Text="0" Width="75" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" VerticalAlignment="Top" />
+                                                    <CheckBox  x:Name="isUseAngleOptCheck" Content="{x:Static resx:LanguageDict.UseAngleOptimization}" HorizontalAlignment="Left" Margin="5,56,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
+                                                    <Button x:Name="runOutLineButton" Content="{x:Static resx:LanguageDict.SingleFrameContourDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,89,0,0" Click="runOutLineButton_Click"/>
+                                                    <Label x:Name="runTimeLabel" Content="-- ms" FontSize="14" Foreground="White" Margin="135,87,0,0" VerticalAlignment="Top" HorizontalAlignment="Left"/>
+                                                    <Button x:Name="get3DDataButton" Content="{x:Static resx:LanguageDict._3DPointCloudExtraction}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,124,0,0" Click="get3DDataButton_Click"/>
+                                                    <Button x:Name="runButton" Content="{x:Static resx:LanguageDict._3DGluingFrameDetection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,159,0,0" Click="runButton_Click2"/>
+                                                    <CheckBox  x:Name="saveCloudPointCheck" Content="{x:Static resx:LanguageDict.SavePointCloud}" HorizontalAlignment="Left" Margin="135,124,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="saveCloudPointCheck_Checked" Unchecked="saveCloudPointCheck_Checked" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </TabItem>
+                            </TabControl>
+                        </Grid>
                     </TabItem>
                     <TabItem Header="{x:Static resx:LanguageDict.ShowSet}" Template="{StaticResource TabItemTemplate}" Foreground="White" Background="#FF2A3440" FontSize="14">
                         <Grid >

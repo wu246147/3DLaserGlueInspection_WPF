@@ -1581,4 +1581,7 @@ on Original Image</value>
   <data name="GlueRoiDescription" xml:space="preserve">
     <value>Edit the blue rectangle on the original image. Move and resize only; rotation is disabled. After contour extraction, only points inside this ROI are used for glue and bubble detection. Baseline fitting is unchanged. Keep it within the original crop. Right-click Enable to copy, or Show to reset.</value>
   </data>
+  <data name="ImageDetectionOptions" xml:space="preserve">
+    <value>Detection Options</value>
+  </data>
 </root>
