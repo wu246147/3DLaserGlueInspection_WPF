@@ -79,7 +79,6 @@
                     Background="#FF242B35"
                     BorderBrush="{x:Null}"
                     Content="{x:Static resx:LanguageDict.log}" 
-                    ContentStringFormat="{}   {0} 1.10.5.2 "
                     FontSize="22"
                     Foreground="#FF1679D0" />
 
@@ -665,6 +664,65 @@
                     Background="#FF2A3440"
                     FontSize="14"
                     Foreground="White"
+                    Header="{x:Static resx:LanguageDict.ProductList}"
+                    x:Name="productResultTab"
+                    IsSelected="True"
+                    Template="{StaticResource TabItemTemplate}">
+                    <Grid Background="#FF2A3440">
+                        <DataGrid
+                            x:Name="DataGridCarList"
+                            Grid.Row="1"
+                            AlternationCount="2"
+                            AutoGenerateColumns="False"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CanUserAddRows="False"
+                            CellStyle="{StaticResource DataGridCellStyle}"
+                            ColumnHeaderStyle="{StaticResource DataGridColumnHeaderStyle}"
+                            GridLinesVisibility="None"
+                            HeadersVisibility="Column"
+                            HorizontalScrollBarVisibility="Hidden"
+                            IsReadOnly="True"
+                            ItemsSource="{Binding CarResultRecords}"
+                            RowStyle="{StaticResource LogDataGridRowStyle}"
+                            VerticalScrollBarVisibility="Auto"
+                            CanUserSortColumns="False"
+                            >
+                            <DataGrid.Columns>
+                                <DataGridTextColumn
+                                    Width="100"
+                                    Binding="{Binding CarDetTime, StringFormat=\{0:yyyy-MM-dd HH:mm:ss\}}"
+                                    Foreground="White"
+                                    Header="{x:Static resx:LanguageDict.Time}" />
+                                <DataGridTextColumn
+                                    Width="*"
+                                    Binding="{Binding CarID}"
+                                    Foreground="White"
+                                    Header="{x:Static resx:LanguageDict.ProductID}" />
+                                <DataGridTextColumn
+                                    Width="*"
+                                    Binding="{Binding GlueV}"
+                                    Foreground="White"
+                                    Header="{x:Static resx:LanguageDict.GlueV}" />
+                                <DataGridTextColumn
+                                    Width="*"
+                                    Binding="{Binding GlueLenth}"
+                                    Foreground="White"
+                                    Header="{x:Static resx:LanguageDict.GlueLenth}" />
+                                <DataGridTextColumn
+                                    Width="*"
+                                    Binding="{Binding CarResult}"
+                                    Foreground="White"
+                                    Header="{x:Static resx:LanguageDict.Result}" />
+
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+                </TabItem>
+                <TabItem
+                    Background="#FF2A3440"
+                    FontSize="14"
+                    Foreground="White"
                     Header="{x:Static resx:LanguageDict.PictureList}"
                     x:Name="pictureListTab"
                     Template="{StaticResource TabItemTemplate}">
@@ -747,64 +805,6 @@ Converter={StaticResource ResultColor}}" />
                                         </Style>
                                     </DataGridTextColumn.CellStyle>
                                 </DataGridTextColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </Grid>
-                </TabItem>
-                <TabItem
-                    Background="#FF2A3440"
-                    FontSize="14"
-                    Foreground="White"
-                    Header="{x:Static resx:LanguageDict.ProductList}"
-                    x:Name="productResultTab"
-                    Template="{StaticResource TabItemTemplate}">
-                    <Grid Background="#FF2A3440">
-                        <DataGrid
-                            x:Name="DataGridCarList"
-                            Grid.Row="1"
-                            AlternationCount="2"
-                            AutoGenerateColumns="False"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            CanUserAddRows="False"
-                            CellStyle="{StaticResource DataGridCellStyle}"
-                            ColumnHeaderStyle="{StaticResource DataGridColumnHeaderStyle}"
-                            GridLinesVisibility="None"
-                            HeadersVisibility="Column"
-                            HorizontalScrollBarVisibility="Hidden"
-                            IsReadOnly="True"
-                            ItemsSource="{Binding CarResultRecords}"
-                            RowStyle="{StaticResource LogDataGridRowStyle}"
-                            VerticalScrollBarVisibility="Auto"
-                            CanUserSortColumns="False"
-                            >
-                            <DataGrid.Columns>
-                                <DataGridTextColumn
-                                    Width="100"
-                                    Binding="{Binding CarDetTime, StringFormat=\{0:yyyy-MM-dd HH:mm:ss\}}"
-                                    Foreground="White"
-                                    Header="{x:Static resx:LanguageDict.Time}" />
-                                <DataGridTextColumn
-                                    Width="*"
-                                    Binding="{Binding CarID}"
-                                    Foreground="White"
-                                    Header="{x:Static resx:LanguageDict.ProductID}" />
-                                <DataGridTextColumn
-                                    Width="*"
-                                    Binding="{Binding GlueV}"
-                                    Foreground="White"
-                                    Header="{x:Static resx:LanguageDict.GlueV}" />
-                                <DataGridTextColumn
-                                    Width="*"
-                                    Binding="{Binding GlueLenth}"
-                                    Foreground="White"
-                                    Header="{x:Static resx:LanguageDict.GlueLenth}" />
-                                <DataGridTextColumn
-                                    Width="*"
-                                    Binding="{Binding CarResult}"
-                                    Foreground="White"
-                                    Header="{x:Static resx:LanguageDict.Result}" />
-
                             </DataGrid.Columns>
                         </DataGrid>
                     </Grid>

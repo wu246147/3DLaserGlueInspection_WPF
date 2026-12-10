@@ -40,7 +40,7 @@ namespace _3DLaserGlueInspection.subForm
             return keys;
         }
 
-        /// <summary>将指定参数 ID 转成当前数据集中的实际图片 ID。</summary>
+        /// <summary>按起点偏移转换参数 ID；融合段的 Cam2～4 再按 Cam1 时间键查找对应的实际原图。</summary>
         /// <param name="cutIndex">从零开始的检测段索引。</param>
         /// <param name="cameraIndex">从零开始的相机索引。</param>
         /// <param name="parameterId">固定参数 ID，负值表示未选择。</param>
@@ -49,6 +49,10 @@ namespace _3DLaserGlueInspection.subForm
         private int GetAlignedImageId(int cutIndex, int cameraIndex, int parameterId)
         {
             var keys = GetActualImageKeys(cutIndex, cameraIndex);
+            if (cameraIndex > 0 && set != null && cutIndex >= 0 && cutIndex < set.CutSets.Count
+                && set.CutSets[cutIndex].UseLaserSectionFusion)
+                return LaserSectionFusion.MatchImage(GetActualImageKeys(cutIndex, 0),
+                    GetAlignedImageId(cutIndex, 0, parameterId), keys);
             int? offset = GetImageAlignmentOffset(cutIndex, cameraIndex);
             return ImageParameterAlignment.GetImageId(parameterId, offset, keys?.Count ?? 0);
         }
@@ -82,6 +86,11 @@ namespace _3DLaserGlueInspection.subForm
                 for (int cameraIndex = 0; cameraIndex < currentCut.imageSet.Count; cameraIndex++)
                 {
                     string key = GetAlignmentKey(cutIndex, cameraIndex);
+                    if (currentCut.UseLaserSectionFusion && cameraIndex > 0)
+                    {
+                        imageAlignmentMessages[key] = $"Cam{cameraIndex + 1} 按 Cam1 时间对齐";
+                        continue;
+                    }
                     var reference = currentCut.ImageStartReferences != null && cameraIndex < currentCut.ImageStartReferences.Length
                         ? currentCut.ImageStartReferences[cameraIndex] : null;
                     if (reference == null)
@@ -221,7 +230,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <param name="cutIndex">从零开始的检测段索引。</param>
         /// <param name="cameraIndex">从零开始的相机索引。</param>
         /// <param name="imageKey">本批实际图片时间戳，与原始序列使用相同时钟。</param>
-        /// <returns>位于有效显示区间时为 true；未设置有效显示范围时保留全部点云预览。</returns>
+        /// <returns>位于有效显示区间时为 true。融合段采用 Cam1 对齐后范围内实际配到的首尾帧。</returns>
         /// <remarks>仅在 UI 线程读取映射；允许显示区间的一部分缺图，实际边界限制在现有序列内。</remarks>
         private bool IsWithinDisplayParameterRange(int cutIndex, int cameraIndex, long imageKey)
         {
@@ -229,6 +238,18 @@ namespace _3DLaserGlueInspection.subForm
             var settings = set.CutSets[cutIndex];
             if (settings.EndImageIndex <= settings.StartImageIndex) return true;
             var keys = GetActualImageKeys(cutIndex, cameraIndex);
+            if (settings.UseLaserSectionFusion && cameraIndex > 0)
+            {
+                if (keys == null || keys.Count == 0) return false;
+                int firstParameter = Math.Max(0, settings.StartImageIndex);
+                int lastParameter = Math.Min(settings.ImageNum - 1, settings.EndImageIndex);
+                int firstMatch = -1, lastMatch = -1;
+                for (int parameter = firstParameter; parameter <= lastParameter && firstMatch < 0; parameter++)
+                    firstMatch = GetAlignedImageId(cutIndex, cameraIndex, parameter);
+                for (int parameter = lastParameter; parameter >= firstParameter && lastMatch < 0; parameter--)
+                    lastMatch = GetAlignedImageId(cutIndex, cameraIndex, parameter);
+                return firstMatch >= 0 && lastMatch >= firstMatch && imageKey >= keys[firstMatch] && imageKey <= keys[lastMatch];
+            }
             int? offset = GetImageAlignmentOffset(cutIndex, cameraIndex);
             if (keys == null || keys.Count == 0 || !offset.HasValue) return false;
             long first = Math.Max(0L, (long)settings.StartImageIndex + offset.Value);
@@ -251,7 +272,8 @@ namespace _3DLaserGlueInspection.subForm
                 : message ?? "请选择检测段、相机及参数位置";
             imageAlignmentStatusText.ToolTip = imageAlignmentStatusText.Text;
             setImageStartButton.IsEnabled = !isAuto && !isCorrectingRange && set != null
-                && cutIndex >= 0 && cameraIndex >= 0 && keys != null && keys.Count >= 3;
+                && cutIndex >= 0 && cameraIndex >= 0 && keys != null && keys.Count >= 3
+                && (!set.CutSets[cutIndex].UseLaserSectionFusion || cameraIndex == 0);
         }
 
         /// <summary>按图像时间戳二分查找并插值机器人位姿，避免起点搜索反复线性遍历全部姿态。</summary>

@@ -980,10 +980,12 @@ namespace _3DLaserGlueInspection
         /// <param name="rectangle">本帧胶区域外接矩形点，可以为空。</param>
         /// <param name="data">本帧只读测量数据与拟合、气泡和 ROI 诊断信息。</param>
         /// <param name="result">本帧各项检测结果及总体判定。</param>
+        /// <param name="offsetX">与结果页一致的额外水平偏移，单位为画布像素，默认 0。</param>
+        /// <param name="offsetY">与结果页一致的额外垂直偏移，单位为画布像素，默认 0。</param>
         /// <exception cref="IOException">输出文件无法创建或写入。</exception>
         /// <remarks>绘图对象在调用线程创建和使用，不访问显示控件；输入矩阵需在调用期间有效，由调用方释放。</remarks>
         internal static void SaveNgInspectionImage(string path, CutSet cutSet, ImageSet set, Mat contour, Mat region, Mat rectangle,
-            Data data, BResult result)
+            Data data, BResult result, double offsetX = 0, double offsetY = 0)
         {
             int width = (int)(cutSet.ShowWidth * cutSet.scaleSize);
             int height = (int)(cutSet.ShowHeight * cutSet.scaleSize);
@@ -1007,7 +1009,7 @@ namespace _3DLaserGlueInspection
                     (points, color, fill) => DrawInspectionPath(drawing, points, color, 2, true, fill),
                     (message, color, x, y) => drawing.DrawText(new FormattedText(message, CultureInfo.CurrentUICulture,
                         FlowDirection.LeftToRight, font, 12, new SolidColorBrush(color), 1), new System.Windows.Point(x, y)),
-                    0, 0);
+                    offsetX, offsetY);
             }
 
             var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -1228,10 +1230,19 @@ namespace _3DLaserGlueInspection
         }
 
         /// <summary>
-        /// 根据 cv::fitLine 返回的方向向量和线上一点，生成与画布边界相交的直线。
-        /// offsetDistance 为正时，沿图像上方（Y 减小方向）偏移。
+        /// 根据方向向量和线上一点在画布内截取直线，供检测结果和融合预览使用同一基准线画法。
         /// </summary>
-        private static PointCollection CreateLinePoints(double vx, double vy, double x0, double y0,
+        /// <param name="vx">方向向量的 X 分量，在方法内归一化。</param>
+        /// <param name="vy">方向向量的 Y 分量，在方法内归一化。</param>
+        /// <param name="x0">线上一点的 X 坐标，单位为画布像素。</param>
+        /// <param name="y0">线上一点的 Y 坐标，单位为画布像素。</param>
+        /// <param name="imageWidth">画布宽度，单位为像素。</param>
+        /// <param name="imageHeight">画布高度，单位为像素。</param>
+        /// <param name="offsetX">轮廓共用的水平显示平移，单位为像素。</param>
+        /// <param name="offsetY">轮廓共用的垂直显示平移，单位为像素。</param>
+        /// <param name="offsetDistance">直线沿法向的偏移距离，单位为像素，正值朝图像上方。</param>
+        /// <returns>画布边界内的直线端点；无有效线段时返回空集合。</returns>
+        internal static PointCollection CreateLinePoints(double vx, double vy, double x0, double y0,
             double imageWidth, double imageHeight, double offsetX, double offsetY, double offsetDistance)
         {
             PointCollection points = new PointCollection();

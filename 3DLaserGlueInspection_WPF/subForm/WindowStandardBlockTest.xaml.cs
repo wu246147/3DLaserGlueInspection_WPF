@@ -456,6 +456,10 @@ namespace _3DLaserGlueInspection.subForm
             UpdateButtons();
         }
 
+        /// <summary>检测已采集的标准块图像，用一次局部激光提取提供检测轮廓和基准点，再绘制测量结果。</summary>
+        /// <param name="sender">触发检测的按钮，不读取其状态。</param>
+        /// <param name="e">点击事件，不修改事件标记。</param>
+        /// <remarks>在 UI 线程执行，临时点阵由本方法释放，原图和显示结果由窗口持有。</remarks>
         private void detectButton_Click(object sender, RoutedEventArgs e)
         {
             if (currentImage == null || currentImage.Empty() || imageSet == null || cutSet == null)
@@ -487,13 +491,13 @@ namespace _3DLaserGlueInspection.subForm
             }
 
             Mat outline = null;
+            Mat expandedPixels = null;
             Mat lightXY = null;
             Mat scaledPoints = null;
             try
             {
                 int leftX = 0;
                 int topY = 0;
-                Mat imageForOutline = currentImage;
                 if (detectionImageSet.启用裁剪)
                 {
                     leftX = (int)(currentImage.Cols * detectionImageSet.LeftX);
@@ -506,24 +510,9 @@ namespace _3DLaserGlueInspection.subForm
                         ShowMessage(global::_3DLaserGlueInspection.Resources.LanguageDict.StandardBlockInvalidCrop, LogType.ng);
                         return;
                     }
-
-                    imageForOutline = new Mat(currentImage,
-                        new OpenCvSharp.Rect(leftX, topY, cropWidth, cropHeight));
                 }
-
-                try
-                {
-                    Vision.getLaserPosition(imageForOutline, detectionImageSet.minThreshold,
-                        detectionImageSet.laserMinWidth, out outline,
-                        camParam.OffsetX + leftX, camParam.OffsetY + topY);
-                }
-                finally
-                {
-                    if (!ReferenceEquals(imageForOutline, currentImage))
-                    {
-                        imageForOutline.Dispose();
-                    }
-                }
+                outline = Vision.ExtractDetectionPixels(currentImage, camParam, detectionImageSet,
+                    detectionImageSet.isUseBaseLine, out expandedPixels);
 
                 if (outline == null || outline.Rows <= 0)
                 {
@@ -576,8 +565,8 @@ namespace _3DLaserGlueInspection.subForm
                 Vision.singleFrameDetAndResult(contourPointsForDetection, detectionImageSet,
                     detectionCutSet, ref existGlue, ref resultData, ref bResult,
                     ref outMaxRegion, ref outRegionRectangle2, contourPoints,
-                    baseLine: Vision.PrepareImageBaseLine(currentImage, camParam, hCamPar, lightInCam,
-                        detectionImageSet, detectionCutSet, extractedPixels: outline));
+                    baseLine: Vision.PrepareDetectionBaseLine(currentImage, camParam, hCamPar, lightInCam,
+                        detectionImageSet, detectionCutSet, outline, expandedPixels));
 
                 ClearImageDisplay();
                 GlobalVarAndFunc.ShowImageData(detectionCutSet.ShowWidth, detectionCutSet.ShowHeight,
@@ -598,6 +587,7 @@ namespace _3DLaserGlueInspection.subForm
             finally
             {
                 outline?.Dispose();
+                expandedPixels?.Dispose();
                 lightXY?.Dispose();
                 scaledPoints?.Dispose();
             }

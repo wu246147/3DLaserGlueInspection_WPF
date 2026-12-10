@@ -928,7 +928,11 @@ namespace _3DLaserGlueInspection
             ApplySizeCorrectionMatrix(points, imageSet.GetSizeCorrectionMatrix());
         }
 
-        private static void ApplySizeCorrectionMatrix(Mat points, SizeCorrectionMatrix matrix)
+        /// <summary>将已确定的尺寸矩阵应用到两列轮廓点，以便点云与同坐标系的基准线使用同一矫正。</summary>
+        /// <param name="points">调用方独占的两列双精度坐标矩阵，方法会原地修改，单位与 matrix 的平移项一致。</param>
+        /// <param name="matrix">与轮廓同坐标系的仿射尺寸矩阵，须通过有效性校验。</param>
+        /// <exception cref="InvalidOperationException">尺寸矩阵无效。</exception>
+        internal static void ApplySizeCorrectionMatrix(Mat points, SizeCorrectionMatrix matrix)
         {
             matrix.Validate();
             for (int index = 0; index < points.Rows; index++)
@@ -1065,81 +1069,136 @@ namespace _3DLaserGlueInspection
             };
         }
 
+        /// <summary>验证基准框可用于原图取点或旧轮廓坐标取点。</summary>
+        /// <param name="region">待验证的基准框，空引用视为无效。</param>
+        /// <exception cref="InvalidOperationException">框为空，任一几何量非有限值或尺寸非正。</exception>
         private static void ValidateBaseLineRegion(RectData region)
         {
-            if (region == null || !SizeCorrectionMatrix.IsFinite(region.CenterX)
-                || !SizeCorrectionMatrix.IsFinite(region.CenterY) || !SizeCorrectionMatrix.IsFinite(region.Angle)
-                || !SizeCorrectionMatrix.IsFinite(region.Width) || !SizeCorrectionMatrix.IsFinite(region.Height)
-                || region.Width <= 0 || region.Height <= 0)
+            if (!IsValidBaseLineRegion(region))
                 throw new InvalidOperationException("基准线检测框无效。");
         }
 
-        /// <summary>原图框使用当前图像像素坐标；传给标定的点保留相机偏移。</summary>
-        public static Mat ExtractImageBaseLinePoints(Mat image, CamParam camera, ImageSet frame, Mat extractedPixels = null)
+        /// <summary>判断基准框是否具有可计算的中心、角度和尺寸，便于裁剪阶段安全处理无效配置。</summary>
+        /// <param name="region">待检查的基准框，允许为空。</param>
+        /// <returns>框存在、几何量有限且宽高为正时返回 true。</returns>
+        private static bool IsValidBaseLineRegion(RectData region)
         {
-            if (image == null || image.Empty()) throw new InvalidOperationException("基准线原图为空。");
-            if ((frame.baseLineImageWidth > 0 && frame.baseLineImageWidth != image.Cols)
-                || (frame.baseLineImageHeight > 0 && frame.baseLineImageHeight != image.Rows))
-                throw new InvalidOperationException("原图尺寸已改变，请重新设置基准线框。");
-            var points = new List<OpenCvSharp.Point2d>();
-            var seen = new HashSet<long>();
+            return region != null && SizeCorrectionMatrix.IsFinite(region.CenterX)
+                && SizeCorrectionMatrix.IsFinite(region.CenterY) && SizeCorrectionMatrix.IsFinite(region.Angle)
+                && SizeCorrectionMatrix.IsFinite(region.Width) && SizeCorrectionMatrix.IsFinite(region.Height)
+                && region.Width > 0 && region.Height > 0;
+        }
+
+        /// <summary>计算当前检测轮廓用的原图裁剪框，并检查整数像素范围。</summary>
+        /// <param name="image">当前帧完整原图，只读取宽高。</param>
+        /// <param name="frame">当前配方中的归一化裁剪坐标，未启用裁剪时使用整张原图。</param>
+        /// <returns>原图内的像素矩形，右边界和下边界不包含在内。</returns>
+        /// <exception cref="InvalidOperationException">裁剪框为空或超出原图。</exception>
+        private static OpenCvSharp.Rect GetDetectionCrop(Mat image, ImageSet frame)
+        {
             int left = frame.启用裁剪 ? (int)(frame.LeftX * image.Cols) : 0;
             int top = frame.启用裁剪 ? (int)(frame.TopY * image.Rows) : 0;
             int width = frame.启用裁剪 ? (int)((frame.RightX - frame.LeftX) * image.Cols) : image.Cols;
             int height = frame.启用裁剪 ? (int)((frame.DownY - frame.TopY) * image.Rows) : image.Rows;
-            if (left < 0 || top < 0 || width <= 0 || height <= 0 || left + width > image.Cols || top + height > image.Rows)
+            if (left < 0 || top < 0 || width <= 0 || height <= 0 || width > image.Cols - left || height > image.Rows - top)
                 throw new InvalidOperationException("裁剪范围无效。");
-            Mat ownedPixels = null, additionalPixels = null;
-            try
+            return new OpenCvSharp.Rect(left, top, width, height);
+        }
+
+        /// <summary>计算红框和两个旋转绿框在原图内的最小轴对齐包围框，一次裁图即可覆盖三处取点范围。</summary>
+        /// <param name="image">当前帧原图，只用于将包围框限制在实际像素边界内。</param>
+        /// <param name="frame">本帧原图基准框。无效框由拟合阶段给出错误，包围框计算时跳过。</param>
+        /// <param name="crop">原图内有效的红框，作为包围框的初始范围。</param>
+        /// <returns>原图内向外取整的包围框；红框已包含绿框时返回红框。</returns>
+        private static OpenCvSharp.Rect GetBaseLineExtractionCrop(Mat image, ImageSet frame, OpenCvSharp.Rect crop)
+        {
+            int left = crop.X, top = crop.Y, right = crop.Right, bottom = crop.Bottom;
+            foreach (RectData region in new[] { frame.baseLineRegion1, frame.baseLineRegion2 })
             {
-                if (extractedPixels == null)
+                if (!IsValidBaseLineRegion(region)) continue;
+                double angle = region.Angle * (Math.PI / 180);
+                double halfX = Math.Abs(Math.Cos(angle)) * (region.Width / 2) + Math.Abs(Math.Sin(angle)) * (region.Height / 2);
+                double halfY = Math.Abs(Math.Sin(angle)) * (region.Width / 2) + Math.Abs(Math.Cos(angle)) * (region.Height / 2);
+                double minX = region.CenterX - halfX, maxX = region.CenterX + halfX;
+                double minY = region.CenterY - halfY, maxY = region.CenterY + halfY;
+                if (maxX < 0 || maxY < 0 || minX >= image.Cols || minY >= image.Rows) continue;
+                left = Math.Min(left, (int)Math.Max(0, Math.Floor(minX)));
+                top = Math.Min(top, (int)Math.Max(0, Math.Floor(minY)));
+                // 右下边界为开区间，框边在整数像素上时也要保留这一像素。
+                right = Math.Max(right, (int)Math.Min(image.Cols, Math.Floor(maxX) + 1));
+                bottom = Math.Max(bottom, (int)Math.Min(image.Rows, Math.Floor(maxY) + 1));
+            }
+            return new OpenCvSharp.Rect(left, top, right - left, bottom - top);
+        }
+
+        /// <summary>对指定原图窗口执行一次激光提取，统一将输出补偿到标定使用的像素坐标。</summary>
+        /// <param name="image">只读借用的原图，调用期间保持有效。</param>
+        /// <param name="camera">含标定所需的相机像素偏移。</param>
+        /// <param name="frame">提供激光灰度阈值和最小线宽。</param>
+        /// <param name="crop">原图内已验证的像素窗口。</param>
+        /// <returns>两列激光像素；调用者拥有并负责释放输出 Mat。</returns>
+        /// <remarks>不复制原图；裁剪视图和提取异常时的输出由本方法释放。</remarks>
+        private static Mat ExtractLaserInCrop(Mat image, CamParam camera, ImageSet frame, OpenCvSharp.Rect crop)
+        {
+            using (var view = new Mat(image, crop))
+            {
+                Mat pixels = null;
+                try
                 {
-                    using (Mat crop = new Mat(image, new OpenCvSharp.Rect(left, top, width, height)))
-                        getLaserPosition(crop, frame.minThreshold, frame.laserMinWidth, out ownedPixels, camera.OffsetX + left, camera.OffsetY + top);
-                    extractedPixels = ownedPixels;
+                    getLaserPosition(view, frame.minThreshold, frame.laserMinWidth, out pixels,
+                        camera.OffsetX + crop.X, camera.OffsetY + crop.Y);
+                    return pixels;
                 }
-                bool needsAdditionalPoints = false;
-                foreach (RectData region in new[] { frame.baseLineRegion1, frame.baseLineRegion2 })
+                catch
                 {
-                    ValidateBaseLineRegion(region);
-                    double angle = region.Angle * Math.PI / 180;
-                    double halfX = (Math.Abs(Math.Cos(angle)) * region.Width + Math.Abs(Math.Sin(angle)) * region.Height) / 2;
-                    double halfY = (Math.Abs(Math.Sin(angle)) * region.Width + Math.Abs(Math.Cos(angle)) * region.Height) / 2;
-                    needsAdditionalPoints |= region.CenterX - halfX < left || region.CenterX + halfX >= left + width
-                        || region.CenterY - halfY < top || region.CenterY + halfY >= top + height;
-                }
-                // ROI 内复用胶轮廓提取结果；仅对 ROI 外的基准区域补充完整原图的点。
-                if (frame.启用裁剪 && needsAdditionalPoints)
-                    getLaserPosition(image, frame.minThreshold, frame.laserMinWidth, out additionalPixels, camera.OffsetX, camera.OffsetY);
-                Mat[] sources = { extractedPixels, additionalPixels };
-                foreach (RectData region in new[] { frame.baseLineRegion1, frame.baseLineRegion2 })
-                {
-                    ValidateBaseLineRegion(region);
-                    double angle = region.Angle * Math.PI / 180, cos = Math.Cos(angle), sin = Math.Sin(angle);
-                    int selectedCount = 0;
-                    for (int source = 0; source < sources.Length; source++)
-                    {
-                        Mat pixels = sources[source];
-                        if (pixels == null || pixels.Empty()) continue;
-                        if (pixels.Cols != 2 || pixels.Type() != MatType.CV_64FC1)
-                            throw new InvalidOperationException("激光点坐标格式无效。");
-                        for (int i = 0; i < pixels.Rows; i++)
-                        {
-                            double x = pixels.At<double>(i, 0), y = pixels.At<double>(i, 1);
-                            if (!SizeCorrectionMatrix.IsFinite(x) || !SizeCorrectionMatrix.IsFinite(y)) continue;
-                            double rawX = x - camera.OffsetX, rawY = y - camera.OffsetY;
-                            if (source == 1 && rawX >= left && rawX < left + width && rawY >= top && rawY < top + height) continue;
-                            double dx = rawX - region.CenterX, dy = rawY - region.CenterY;
-                            if (Math.Abs(dx * cos + dy * sin) > region.Width / 2
-                                || Math.Abs(-dx * sin + dy * cos) > region.Height / 2) continue;
-                            selectedCount++;
-                            if (seen.Add(((long)source << 32) + i)) points.Add(new OpenCvSharp.Point2d(x, y));
-                        }
-                    }
-                    if (selectedCount < 2) throw new InvalidOperationException("基准线检测框内没有足够的有效激光点。");
+                    pixels?.Dispose();
+                    throw;
                 }
             }
-            finally { ownedPixels?.Dispose(); additionalPixels?.Dispose(); }
+        }
+
+        /// <summary>对检测裁剪框与所需原图基准框的包围区域提取一次激光，再按原红框筛出涂胶轮廓。</summary>
+        /// <param name="image">当前帧完整原图，调用期间只读借用。</param>
+        /// <param name="camera">用于将原图坐标补偿到标定像素坐标。</param>
+        /// <param name="frame">本帧裁剪、基准框和激光提取参数。</param>
+        /// <param name="includeBaseLine">是否需要原图基准线取点；只有基准线来源相机或单路启用基准线时传 true。</param>
+        /// <param name="expandedPixels">包围框比红框大时输出完整提取点，供基准线筛选使用；否则为空并复用返回的轮廓。</param>
+        /// <returns>原检测裁剪范围内的轮廓，坐标含相机偏移；没有检测点时返回空 Mat。</returns>
+        /// <remarks>调用方分别释放返回值和 expandedPixels，两者不会指向同一个 Mat。支持对不同相机的只读输入并行执行。</remarks>
+        internal static Mat ExtractDetectionPixels(Mat image, CamParam camera, ImageSet frame, bool includeBaseLine, out Mat expandedPixels)
+        {
+            expandedPixels = null;
+            var crop = GetDetectionCrop(image, frame);
+            var bounds = includeBaseLine && frame.baseLineInImageCoordinates && frame.启用裁剪
+                ? GetBaseLineExtractionCrop(image, frame, crop) : crop;
+            Mat pixels = ExtractLaserInCrop(image, camera, frame, bounds);
+            if (bounds == crop) return pixels;
+            try
+            {
+                var outline = new List<OpenCvSharp.Point2d>(pixels.Rows);
+                for (int i = 0; i < pixels.Rows; i++)
+                {
+                    double x = pixels.At<double>(i, 0), y = pixels.At<double>(i, 1);
+                    double rawX = x - camera.OffsetX, rawY = y - camera.OffsetY;
+                    if (rawX >= crop.X && rawX < crop.Right && rawY >= crop.Y && rawY < crop.Bottom)
+                        outline.Add(new OpenCvSharp.Point2d(x, y));
+                }
+                Mat result = CreateLaserPointMat(outline);
+                expandedPixels = pixels;
+                return result;
+            }
+            catch
+            {
+                pixels.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>构造两列双精度激光点矩阵，供标定和原生拟合使用。</summary>
+        /// <param name="points">有序点集合，允许为空集合；坐标含原相机像素偏移。</param>
+        /// <returns>由调用方释放的独立点阵。</returns>
+        private static Mat CreateLaserPointMat(List<OpenCvSharp.Point2d> points)
+        {
             var result = new Mat(points.Count, 2, MatType.CV_64FC1);
             for (int i = 0; i < points.Count; i++)
             {
@@ -1147,6 +1206,60 @@ namespace _3DLaserGlueInspection
                 result.At<double>(i, 1) = points[i].Y;
             }
             return result;
+        }
+
+        /// <summary>从已提取的像素点中筛选两个原图绿框内的候选点，重叠框的同一个样本只返回一次。</summary>
+        /// <param name="image">只读取宽高的原图，用于校验框的示教尺寸。</param>
+        /// <param name="camera">含两个轴的像素偏移，筛选时转回不含偏移的原图坐标。</param>
+        /// <param name="frame">包含两个原图基准框和记录的示教尺寸。</param>
+        /// <param name="pixels">已覆盖基准框的两列激光点，含相机偏移，借用且不修改。</param>
+        /// <returns>两个框的候选点，保留相机偏移，调用方负责释放。</returns>
+        /// <exception cref="InvalidOperationException">原图尺寸改变、框或点格式无效，或任意框中有效点不足。</exception>
+        private static Mat SelectImageBaseLinePoints(Mat image, CamParam camera, ImageSet frame, Mat pixels)
+        {
+            if ((frame.baseLineImageWidth > 0 && frame.baseLineImageWidth != image.Cols)
+                || (frame.baseLineImageHeight > 0 && frame.baseLineImageHeight != image.Rows))
+                throw new InvalidOperationException("原图尺寸已改变，请重新设置基准线框。");
+            if (!pixels.Empty() && (pixels.Cols != 2 || pixels.Type() != MatType.CV_64FC1))
+                throw new InvalidOperationException("激光点坐标格式无效。");
+            var points = new List<OpenCvSharp.Point2d>();
+            var seen = new HashSet<int>();
+            foreach (RectData region in new[] { frame.baseLineRegion1, frame.baseLineRegion2 })
+            {
+                ValidateBaseLineRegion(region);
+                double angle = region.Angle * (Math.PI / 180), cos = Math.Cos(angle), sin = Math.Sin(angle);
+                int selectedCount = 0;
+                for (int i = 0; i < pixels.Rows; i++)
+                {
+                    double x = pixels.At<double>(i, 0), y = pixels.At<double>(i, 1);
+                    if (!SizeCorrectionMatrix.IsFinite(x) || !SizeCorrectionMatrix.IsFinite(y)) continue;
+                    double dx = x - camera.OffsetX - region.CenterX, dy = y - camera.OffsetY - region.CenterY;
+                    if (Math.Abs(dx * cos + dy * sin) > region.Width / 2
+                        || Math.Abs(-dx * sin + dy * cos) > region.Height / 2) continue;
+                    selectedCount++;
+                    if (seen.Add(i)) points.Add(new OpenCvSharp.Point2d(x, y));
+                }
+                if (selectedCount < 2) throw new InvalidOperationException("基准线检测框内没有足够的有效激光点。");
+            }
+            return CreateLaserPointMat(points);
+        }
+
+        /// <summary>提取原图基准框内的激光点。红框覆盖绿框时复用已有点，否则从三框的包围区域取点。</summary>
+        /// <param name="image">当前帧完整原图，只读借用。</param>
+        /// <param name="camera">提供原图与标定像素坐标之间的偏移。</param>
+        /// <param name="frame">提供红框裁剪、两个绿框几何和激光提取参数。</param>
+        /// <param name="extractedPixels">已提取的红框轮廓，可为空。借用的点始终含相机像素偏移。</param>
+        /// <returns>带相机偏移的基准候选点，由调用方释放。</returns>
+        /// <exception cref="InvalidOperationException">原图、裁剪框或基准框无效，或基准框内激光点不足。</exception>
+        public static Mat ExtractImageBaseLinePoints(Mat image, CamParam camera, ImageSet frame, Mat extractedPixels = null)
+        {
+            if (image == null || image.Empty()) throw new InvalidOperationException("基准线原图为空。");
+            var crop = GetDetectionCrop(image, frame);
+            var bounds = frame.启用裁剪 ? GetBaseLineExtractionCrop(image, frame, crop) : crop;
+            if (extractedPixels != null && bounds == crop)
+                return SelectImageBaseLinePoints(image, camera, frame, extractedPixels);
+            using (Mat pixels = ExtractLaserInCrop(image, camera, frame, bounds))
+                return SelectImageBaseLinePoints(image, camera, frame, pixels);
         }
 
         /// <summary>直接在原图基准框内取激光像素点，以像素垂距拟合基准线，再将直线和分类点转换到检测轮廓坐标。</summary>
@@ -1159,17 +1272,41 @@ namespace _3DLaserGlueInspection
         /// <param name="angleScale">X 方向角度补偿比例，默认为 1，须为大于 1e-6 的有限值。</param>
         /// <param name="applySizeCorrection">默认为 true，使直线及分类点与已矫正轮廓一致；尺寸试算传 false 并随后应用候选矩阵。</param>
         /// <param name="extractedPixels">可复用的激光像素点，须包含相机偏移；为空时重新提取，不由本方法释放。</param>
+        /// <param name="lightCoordinates">为 true 时直接返回米制光平面坐标，供多相机刚体变换使用，并忽略轮廓尺寸矫正。</param>
         /// <returns>未启用原图基准框时为空；成功返回本帧直线及分类点快照，提取或拟合异常转换为带原因的失败结果。</returns>
-        /// <remarks>原图拟合采用固定 2 像素阈值，分类在透视转换前完成；框几何始终使用原图坐标。只释放内部创建的 Mat，不修改车型参数。</remarks>
+        /// <remarks>原图拟合采用固定 1 像素阈值，分类在透视转换前完成；框几何始终使用原图坐标。只释放内部创建的 Mat，不修改车型参数。</remarks>
         public static BaseLineResult PrepareImageBaseLine(Mat image, CamParam camera, CameraParameters calibration,
-            PoseParameters lightPose, ImageSet frame, CutSet cut, double angleScale = 1, bool applySizeCorrection = true, Mat extractedPixels = null)
+            PoseParameters lightPose, ImageSet frame, CutSet cut, double angleScale = 1, bool applySizeCorrection = true,
+            Mat extractedPixels = null, bool lightCoordinates = false)
+        {
+            return PrepareDetectionBaseLine(image, camera, calibration, lightPose, frame, cut,
+                extractedPixels, null, angleScale, applySizeCorrection, lightCoordinates);
+        }
+
+        /// <summary>复用一次提取出的激光点，在绿框内拟合基准线并将拟合点、剔除点转换到输出坐标。</summary>
+        /// <param name="image">只读借用的完整原图，校验基准框示教尺寸。</param>
+        /// <param name="camera">当前相机配置，提供像素偏移。</param>
+        /// <param name="calibration">像素到光平面的标定参数。</param>
+        /// <param name="lightPose">标定使用的光平面位姿。</param>
+        /// <param name="frame">逐帧基准框和尺寸校正配置，只读借用。</param>
+        /// <param name="cut">检测段坐标放大倍数和显示范围。</param>
+        /// <param name="extractedPixels">红框内的轮廓点，含相机偏移；直接调用时允许为空。</param>
+        /// <param name="expandedPixels">联合裁剪框的完整点集，超出红框时由提取方法提供，否则为空。两个点集均由调用方释放。</param>
+        /// <param name="angleScale">检测轮廓 X 轴角度补偿比例，默认 1，须为有限正数。</param>
+        /// <param name="applySizeCorrection">是否应用尺寸校正，默认 true；米制光平面输出时忽略。</param>
+        /// <param name="lightCoordinates">是否输出米制光平面坐标，融合投影时为 true。</param>
+        /// <returns>含分类点的拟合结果或失败原因；没有启用原图基准线时为空。</returns>
+        internal static BaseLineResult PrepareDetectionBaseLine(Mat image, CamParam camera, CameraParameters calibration,
+            PoseParameters lightPose, ImageSet frame, CutSet cut, Mat extractedPixels, Mat expandedPixels,
+            double angleScale = 1, bool applySizeCorrection = true, bool lightCoordinates = false)
         {
             if (!frame.isUseBaseLine || !frame.baseLineInImageCoordinates) return null;
             try
             {
                 if (cut.scaleSize <= 0 || !SizeCorrectionMatrix.IsFinite(angleScale) || angleScale <= 1e-6)
                     throw new InvalidOperationException("基准线坐标转换比例无效。");
-                using (Mat pixels = ExtractImageBaseLinePoints(image, camera, frame, extractedPixels))
+                using (Mat pixels = expandedPixels == null ? ExtractImageBaseLinePoints(image, camera, frame, extractedPixels)
+                    : SelectImageBaseLinePoints(image, camera, frame, expandedPixels))
                 {
                     // 原图像素垂距独立于物理坐标缩放；该阈值用于排除亮带内明显跳行的候选点。
                     const float distanceThresholdPixels = 1.0f;
@@ -1178,8 +1315,8 @@ namespace _3DLaserGlueInspection
                     if (status != 0) return BaseLineResult.Failure("原图基准点拟合失败（状态 " + status + "）。");
 
                     BaseLineResult pixelLine = CreateBaseLineFitResult(pixels, vx, vy, x, y, distanceThresholdPixels);
-                    BaseLineResult line = ProjectImageBaseLine(pixelLine, calibration, lightPose, cut, angleScale);
-                    return applySizeCorrection ? TransformBaseLine(line, frame.GetSizeCorrectionMatrix()) : line;
+                    BaseLineResult line = ProjectImageBaseLine(pixelLine, calibration, lightPose, cut, angleScale, lightCoordinates);
+                    return applySizeCorrection && !lightCoordinates ? TransformBaseLine(line, frame.GetSizeCorrectionMatrix()) : line;
                 }
             }
             catch (Exception ex) { return BaseLineResult.Failure(ex.Message); }
@@ -1191,10 +1328,11 @@ namespace _3DLaserGlueInspection
         /// <param name="lightPose">光平面相对相机的位姿，用于射线求交和轮廓 Y 方向缩放。</param>
         /// <param name="cut">当前检测段配置，提供正的每毫米坐标倍数和画布尺寸。</param>
         /// <param name="angleScale">已校验为大于 1e-6 的有限 X 方向角度补偿比例。</param>
-        /// <returns>尺寸矫正前的物理基准线及原有分类点；源线无效、采样跨度不足或投影无效时返回失败结果。</returns>
+        /// <param name="lightCoordinates">为 true 时保留米制光平面坐标，无需应用二维画布比例。</param>
+        /// <returns>指定坐标系中的基准线和保留分类的内点、剔除点。源线、跨度或投影无效时返回失败结果。</returns>
         /// <remarks>所有临时 Mat 均在方法内释放；调用期间不得修改输入参数。标定或原生计算异常由上层转换为当前帧失败。</remarks>
         private static BaseLineResult ProjectImageBaseLine(BaseLineResult pixelLine, CameraParameters calibration,
-            PoseParameters lightPose, CutSet cut, double angleScale)
+            PoseParameters lightPose, CutSet cut, double angleScale, bool lightCoordinates)
         {
             if (!pixelLine.IsValid) return pixelLine;
             if (pixelLine.InlierPoints.Length < 2) return BaseLineResult.Failure("原图基准线的有效拟合点不足。");
@@ -1231,6 +1369,16 @@ namespace _3DLaserGlueInspection
                 {
                     if (physical.Rows != pixels.Rows || physical.Cols != 2 || physical.Type() != MatType.CV_64FC1)
                         return BaseLineResult.Failure("原图基准点转换到光平面失败。");
+                    if (lightCoordinates)
+                    {
+                        double x = physical.At<double>(0, 0), y = physical.At<double>(0, 1);
+                        BaseLineResult line = BaseLineResult.Create(physical.At<double>(1, 0) - x, physical.At<double>(1, 1) - y, x, y);
+                        if (!line.IsValid) return line;
+                        row = 2;
+                        line.InlierPoints = ReadProjectedBaseLinePoints(physical, ref row, groups[0].Length, 1);
+                        line.RejectedPoints = ReadProjectedBaseLinePoints(physical, ref row, groups[1].Length, 1);
+                        return line;
+                    }
                     scalePoint(physical, cut, 90 - lightPose.rx, out Mat scaled);
                     using (scaled)
                     {
@@ -1244,6 +1392,75 @@ namespace _3DLaserGlueInspection
                         line.RejectedPoints = ReadProjectedBaseLinePoints(scaled, ref row, groups[1].Length, angleScale);
                         return line;
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 复用单路基准线查找，返回可进行刚体变换的米制光平面直线。旧基准框仍在原轮廓坐标取点，
+        /// 拟合后逆转尺寸矩阵、角度补偿和画布偏移。回退到主相机时同样只拟合一次。
+        /// </summary>
+        /// <param name="image">当前相机的完整原图，借用且不修改。</param>
+        /// <param name="camera">当前相机的图像偏移和采集配置。</param>
+        /// <param name="calibration">像素射线和光平面标定参数。</param>
+        /// <param name="lightPose">光平面在相机中的位姿。</param>
+        /// <param name="frame">基准线相机同一参数位置的配置；本方法不修改配方的启用状态。</param>
+        /// <param name="cut">当前段的轮廓画布大小及每毫米坐标倍数。</param>
+        /// <param name="pixels">红框内的像素轮廓，包含相机和裁剪偏移，可用于原图或旧轮廓框。</param>
+        /// <param name="expandedPixels">绿框超出红框时的一次联合提取结果，可为空，调用方持有。</param>
+        /// <param name="angleScale">旧轮廓坐标的 X 向角度补偿比例，必须大于零。</param>
+        /// <returns>米制光平面直线及原有分类的拟合点和剔除点，或保留具体原因的失败结果。输出不持有 Mat。</returns>
+        internal static BaseLineResult PrepareSectionBaseLine(Mat image, CamParam camera, CameraParameters calibration,
+            PoseParameters lightPose, ImageSet frame, CutSet cut, Mat pixels, Mat expandedPixels, double angleScale)
+        {
+            if (frame.baseLineInImageCoordinates)
+            {
+                ImageSet source = frame.Clone();
+                source.isUseBaseLine = true;
+                return PrepareDetectionBaseLine(image, camera, calibration, lightPose, source, cut,
+                    pixels, expandedPixels, lightCoordinates: true);
+            }
+            ValidateBaseLineRegion(frame.baseLineRegion1);
+            ValidateBaseLineRegion(frame.baseLineRegion2);
+            double scale = 1000.0 * cut.scaleSize;
+            double heightScale = scale * Math.Cos((90 - lightPose.rx) * Math.PI / 180);
+            if (scale <= 0 || Math.Abs(heightScale) < 1e-9 || angleScale < 1e-6)
+                return BaseLineResult.Failure("旧基准线框的光平面比例无效，请重新示教原图基准框。");
+
+            GetXY(calibration, lightPose, pixels, out Mat light);
+            using (light)
+            {
+                scalePoint(light, cut, 90 - lightPose.rx, out Mat contour);
+                using (contour)
+                using (var first = new Mat())
+                using (var second = new Mat())
+                using (var selected = new Mat())
+                {
+                    for (int i = 0; i < contour.Rows; i++) contour.At<double>(i, 0) *= angleScale;
+                    ApplySizeCorrection(contour, frame);
+                    RectData a = frame.baseLineRegion1, b = frame.baseLineRegion2;
+                    GetPointsInRotatedRect(contour.CvPtr, first.CvPtr, a.CenterX, a.CenterY, a.Width, a.Height, a.Angle);
+                    GetPointsInRotatedRect(contour.CvPtr, second.CvPtr, b.CenterX, b.CenterY, b.Width, b.Height, b.Angle);
+                    if (first.Rows < 2 || second.Rows < 2)
+                        return BaseLineResult.Failure("旧基准线检测框内有效激光点不足。");
+                    Cv2.VConcat(first, second, selected);
+                    if (FitBaseLineBeforeSizeCorrection(selected, frame, 0.5 * cut.scaleSize, out BaseLineResult line) != 0)
+                        return line;
+                    line = TransformBaseLine(line, frame.GetSizeCorrectionMatrix().Inverse());
+                    BaseLineResult lightLine = BaseLineResult.Create(line.Vx / (angleScale * scale), line.Vy / heightScale,
+                        (line.X / angleScale - cut.ShowWidth * cut.scaleSize / 2) / scale,
+                        (line.Y - cut.ShowHeight * cut.scaleSize / 2) / heightScale);
+                    if (!lightLine.IsValid) return lightLine;
+
+                    /// <summary>将去掉尺寸矫正的旧轮廓点按基准线同样的比例和偏移还原到光平面。</summary>
+                    /// <param name="point">旧轮廓坐标中的已分类激光点。</param>
+                    /// <returns>米制光平面坐标，用于之后的刚体变换。</returns>
+                    OpenCvSharp.Point2d ToLight(OpenCvSharp.Point2d point) => new OpenCvSharp.Point2d(
+                        (point.X / angleScale - cut.ShowWidth * cut.scaleSize / 2) / scale,
+                        (point.Y - cut.ShowHeight * cut.scaleSize / 2) / heightScale);
+                    lightLine.InlierPoints = line.InlierPoints.Select(ToLight).ToArray();
+                    lightLine.RejectedPoints = line.RejectedPoints.Select(ToLight).ToArray();
+                    return lightLine;
                 }
             }
         }
@@ -2405,6 +2622,12 @@ namespace _3DLaserGlueInspection
         /// 这里只保存参数起点及参考坐标，实际图片编号的临时偏移不写入车型配置。
         /// </summary>
         public ImageStartReference[] ImageStartReferences = new ImageStartReference[4];
+        /// <summary>启用按 Cam1 时间对齐并按胶向选择相机的截面融合；旧车型配置默认关闭。</summary>
+        public bool UseLaserSectionFusion;
+        /// <summary>主相机原始投影夹角超过此值时尝试融合，单位为度，有效范围为 0～180。</summary>
+        public double LaserSectionFusionAngle = 35;
+        /// <summary>拟合胶向使用的连续 Cam1 中心点数，包含当前帧。至少为 2，旧配方默认使用 5 点。</summary>
+        public int LaserSectionCenterPointCount = 5;
         //相机启用情况
         public bool Cam1Enabled = true;
         public bool Cam2Enabled = true;
@@ -2456,11 +2679,17 @@ namespace _3DLaserGlueInspection
 
 
 
+        /// <summary>补齐或修正检测段配置中的连续 NG 次数、相机启用列表和胶向中心点数量。</summary>
+        /// <remarks>在加载旧配方后、开始读取检测参数前调用。直接修改当前配置对象中的缺省或无效值。</remarks>
         public void AfterDeserialize()
         {
             if (consecutiveNGCount < 1)
             {
                 consecutiveNGCount = 5;
+            }
+            if (LaserSectionCenterPointCount < 2)
+            {
+                LaserSectionCenterPointCount = 5;
             }
             // 如果 JSON 里没有这个字段（旧存档），给默认值
             if (CamEnabled == null || CamEnabled.Count == 0)

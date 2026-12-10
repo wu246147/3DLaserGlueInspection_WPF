@@ -62,7 +62,7 @@ namespace _3DLaserGlueInspection
     /// 主流程负责设备初始化、循环检测及退出清理；RunFinished 用于通知主窗口恢复设置入口。
     /// </summary>
     /// <remarks>同一实例只允许一个 MainRun 线程；设备和检测状态由主流程管理。日志文件通过 olock 串行写入，UI 记录由应用 Dispatcher 更新。</remarks>
-    public class MainWindowModel : NotifyBase
+    public partial class MainWindowModel : NotifyBase
     {
         // 当 initRun 中确定了相机参数数量时，通知 UI 调整列显示
         public event Action<int> CamCountChanged;
@@ -232,6 +232,8 @@ namespace _3DLaserGlueInspection
         /// <remarks>处理线程和主界面共用并发字典，使检测与结果绘制读取同一帧参数；不修改车型配置。</remarks>
         internal int GetRuntimeParameterId(string cameraKey, int segmentIndex, int imageId, int parameterCount)
         {
+            if (fusionParameters.TryGetValue((cameraKey, segmentIndex, imageId), out int aligned))
+                return aligned < parameterCount ? aligned : -1;
             int? offset = runtimeImageParameterOffsets.TryGetValue(GetRuntimeAlignmentKey(cameraKey, segmentIndex), out int value) ? value : (int?)null;
             return ImageParameterAlignment.GetParameterId(imageId, offset, parameterCount);
         }
@@ -339,7 +341,7 @@ namespace _3DLaserGlueInspection
         /// <remarks>
         /// 由主窗口创建的独立线程调用，同一实例不可重入；通过 stop 请求结束，设备和当前检测状态在整个任务期间由本流程管理。
         /// 检测循环将原图和位姿整批移交给后台队列后继续；仅退出检测主流程时等待待存批次结束，再通知窗口运行结束。
-        /// 轮廓和基准线使用同一中心平面投影夹角进行尺寸补偿，角度无效时使用原始尺寸。
+        /// 每个相机按当前帧联合裁剪提取胶轮廓和原图基准点。轮廓和基准线使用同一投影夹角进行尺寸补偿，角度无效时使用原始尺寸。
         /// 检测异常按现有逻辑写入日志；清理或通知中的异常仍可能向调用线程传播，RunFinished 不代表所有设备均已成功关闭。
         /// </remarks>
         public void MainRun()
@@ -779,6 +781,9 @@ namespace _3DLaserGlueInspection
                         bool bTriggering = true;
                         // 停止采集后封住真实相机回调的写入入口，再允许当前批次进入保存队列。
                         var captureGate = new object();
+                        int captureSegment = indexImageCut + 1;
+                        bool captureFusion = set.CutSets[captureSegment].UseLaserSectionFusion;
+                        var fusionReplayTasks = new List<Task>();
                         //int 起点 = dataGridViewImageList.Rows.Count;
                         int startPoint = mainModel.ImageResultRecords.Count;
                         dataGridViewImageListRowsStartPoint.Add(startPoint);
@@ -847,14 +852,14 @@ namespace _3DLaserGlueInspection
                                 int segmentIndex = indexImageCut + 1;
                                 int captureCameraIndex = int.Parse(item.Key.Substring(3)) - 1;
                                 var captureReferences = set.CutSets[segmentIndex].ImageStartReferences;
-                                bool alignCapture = captureReferences != null && captureCameraIndex < captureReferences.Length
-                                    && captureReferences[captureCameraIndex] != null;
+                                bool alignCapture = captureFusion || (captureReferences != null && captureCameraIndex < captureReferences.Length
+                                    && captureReferences[captureCameraIndex] != null);
                                 bool CamEnabled = item.Key == "Cam1" ? set.CutSets[segmentIndex].CamEnabled[0] :
                                     item.Key == "Cam2" ? set.CutSets[segmentIndex].CamEnabled[1] :
                                     item.Key == "Cam3" ? set.CutSets[segmentIndex].CamEnabled[2] :
                                     set.CutSets[segmentIndex].CamEnabled[3];
                                 displaySize[item.Key].Add(new System.Windows.Size(set.CutSets[segmentIndex].ShowWidth, set.CutSets[segmentIndex].ShowHeight));
-                                if (CamEnabled)
+                                if (CamEnabled || (captureFusion && captureCameraIndex == 0))
                                 {
                                     if (!simulation)
                                     {
@@ -868,7 +873,8 @@ namespace _3DLaserGlueInspection
                                                 {
                                                     //先更新界面，要不容易出现更新慢而结果显示出问题
                                                     var dictImageKeyCount = dictImageKey.Count + 1;
-                                                    System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                                                    if (!captureFusion || captureCameraIndex == 0)
+                                                        System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                                                     {
                                                         lock (olockDataGridViewImageList)
                                                         {
@@ -942,7 +948,7 @@ namespace _3DLaserGlueInspection
 
 
                                                     //再添加图片到队列
-                                                    dictImage.Add(key, image);
+                                                    lock (dictImage) dictImage.Add(key, image);
                                                     dictImageKey.Add(key);
                                                     image = null;
 
@@ -988,7 +994,7 @@ namespace _3DLaserGlueInspection
                                         string path = $"{simulationPath}\\{segmentIndex}\\{item.Key}";
                                         if (Directory.Exists(path))
                                         {
-                                            Task.Run(() =>
+                                            Task replayTask = Task.Run(() =>
                                             {
                                                 var filePaths = Directory.GetFiles(path, "*.png").OrderBy(n => n).ToArray();
                                                 for (int i = 0; i < filePaths.Length; i++)
@@ -1003,7 +1009,8 @@ namespace _3DLaserGlueInspection
 
                                                                 //先更新界面，要不容易出现更新慢而结果显示出问题
                                                                 var dictImageKeyCount = dictImageKey.Count + 1;
-                                                                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                                                                if (!captureFusion || captureCameraIndex == 0)
+                                                                    System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                                                                 {
 
                                                                     lock (olockDataGridViewImageList)
@@ -1079,9 +1086,17 @@ namespace _3DLaserGlueInspection
 
 
                                                                 //再添加图片到队列
-                                                                dictImage.Add(key, image);
-                                                                dictImageKey.Add(key);
-                                                                image = null;
+                                                                lock (captureGate)
+                                                                {
+                                                                    if (captureFusion && (!bTriggering || stop))
+                                                                    {
+                                                                        image.Dispose();
+                                                                        break;
+                                                                    }
+                                                                    lock (dictImage) dictImage.Add(key, image);
+                                                                    dictImageKey.Add(key);
+                                                                    image = null;
+                                                                }
 
 
                                                             }
@@ -1090,13 +1105,14 @@ namespace _3DLaserGlueInspection
                                                             }
                                                         }
                                                     }
-                                                    if (!bTriggering) { break; }
+                                                    if (!bTriggering || (captureFusion && stop)) { break; }
                                                     Thread.Sleep(1);
                                                 }
 
                                                 ShowMessage(item.Key + _3DLaserGlueInspection.Resources.LanguageDict.SimulatedImageTraversalCompleted);
 
                                             });
+                                            if (captureFusion) fusionReplayTasks.Add(replayTask);
 
 
                                         }
@@ -1218,10 +1234,38 @@ namespace _3DLaserGlueInspection
                             }
 
                         }
+                        if (captureFusion && simulation && !bAbort)
+                        {
+                            while (fusionReplayTasks.Any(task => !task.IsCompleted))
+                            {
+                                if (stop) return;
+                                Thread.Sleep(5);
+                            }
+                        }
                         lock (captureGate)
                         {
                             // 等已进入的回调完成，使检测任务和后续保存看到稳定的分段数据。
                             bTriggering = false;
+                        }
+                        if (captureFusion)
+                        {
+                            if (bAbort) bRobotRun = false;
+                            closedFusionSegments[captureSegment] = Stopwatch.GetTimestamp();
+                            if (!bAbort)
+                            {
+                                // 位置匹配和末帧宽高完成后才能应答该段，避免先回写 OK 再出现 NG。
+                                while (!completedFusionSegments.ContainsKey(captureSegment))
+                                {
+                                    if (stop) return;
+                                    if (tasks["Cam1"].IsCompleted)
+                                    {
+                                        partResult = totalResult = false;
+                                        ShowMessage($"第 {captureSegment + 1} 段融合检测任务提前退出。", LogType.ng);
+                                        break;
+                                    }
+                                    Thread.Sleep(5);
+                                }
+                            }
                         }
 
                         ////关闭拍照中信号
@@ -1262,7 +1306,19 @@ namespace _3DLaserGlueInspection
 
 
                     if (stop) return;
-                    if (bAbort) continue;
+                    if (bAbort)
+                    {
+                        if (set.CutSets.Any(cut => cut.UseLaserSectionFusion))
+                        {
+                            bRobotRun = false;
+                            while (!taskRobot.IsCompleted || tasks.Values.Any(task => !task.IsCompleted) || !taskShow2D.IsCompleted)
+                            {
+                                if (stop) return;
+                                Thread.Sleep(5);
+                            }
+                        }
+                        continue;
+                    }
                     bRobotRun = false;
 
                     //等待机器人处理完成
@@ -1672,7 +1728,7 @@ namespace _3DLaserGlueInspection
 
         /// <summary>
         /// 初始化本次车型检测、设备参数和结果容器，并启动姿态采集、逐帧处理及结果显示任务。
-        /// 各相机、各段自动选择连续轨迹或起点邻域图片，记录自动选择方式，兼容旧 A/B 基准；检测及显示范围统一使用固定参数 ID。
+        /// 各相机、各段自动选择连续轨迹或起点邻域图片，兼容旧 A/B 基准。融合仿真在读完录制文件后直接发布位姿，供各段按图像时间键取样。
         /// </summary>
         /// <param name="ID">输出当前通讯车型编号。</param>
         /// <param name="car">输出读取的车型与相机参数组配置。</param>
@@ -1685,6 +1741,11 @@ namespace _3DLaserGlueInspection
         private bool initRun(out ushort ID, out Car car, out string inVIN, out DateTime dateTime, out Dictionary<string, CamParam> camParam, out Setting set)
         {
             runtimeImageParameterOffsets.Clear();
+            fusionParameters.Clear();
+            fusionReviewFrames.Clear();
+            fusionPlotSettings.Clear();
+            closedFusionSegments.Clear();
+            completedFusionSegments.Clear();
             set = new Setting("1");
             inVIN = "1";
             camParam = new Dictionary<string, CamParam>();
@@ -1795,6 +1856,13 @@ namespace _3DLaserGlueInspection
 
 
             Setting set_copy = set;
+            bool hasFusionSections = set_copy.CutSets.Any(cut => cut.UseLaserSectionFusion);
+            if (hasFusionSections
+                && (!camParam.TryGetValue("Cam1", out CamParam fusionReferenceCamera) || !fusionReferenceCamera.Enable))
+            {
+                ShowMessage("启用涂胶融合的车型需要在相机组中启用 Cam1，以提供采图时间和起点基准。", LogType.ng);
+                return false;
+            }
             //显示NumericalModelDiagram
             System.Windows.Application.Current.Dispatcher.Invoke(() =>
             {
@@ -2168,21 +2236,7 @@ namespace _3DLaserGlueInspection
                         ShowMessage("Robot pose keys and values have different lengths.", LogType.ng);
                         return;
                     }
-                    for (int i = 0; i < robotPoseKeysSimulation.Count; i++)
-                    {
-                        if (!bRobotRun)
-                        {
-                            break;
-                        }
-                        var key = robotPoseKeysSimulation[i];
-                        var hPose = robotPoseValuesSimulation[i];
-                        {
-                            robotPoseValues.Add(hPose);
-                            robotPoseKeys.Add(key);
-                        }
-                        //form3DShow.InsertNextPoint(hPose.RawData[0], hPose.RawData[1], hPose.RawData[2], (hPose.RawData[2].D - 颜色下限值) / 范围);
-                        Thread.Sleep(20);
-                    }
+                    PublishRecordedRobotPoses(robotPoseKeysSimulation, robotPoseValuesSimulation, hasFusionSections);
                 }
                 else
                 {
@@ -2281,7 +2335,22 @@ namespace _3DLaserGlueInspection
                         indexImageCutProcessDict[item.Key] = 0;
                         while (true)//分段循环
                         {
-                            
+                            int currentSegment = indexImageCutProcessDict[item.Key];
+                            if (currentSegment >= set_copy.CutSets.Count) return;
+                            while (currentSegment > indexImageCut)
+                            {
+                                if (!bRobotRun || !bTaskRun || stop) return;
+                                Thread.Sleep(10);
+                            }
+                            CutSet currentCut = set_copy.CutSets[currentSegment];
+                            if (currentCut.UseLaserSectionFusion)
+                            {
+                                if (item.Key == "Cam1")
+                                    ProcessFusionSegment(currentCut, currentSegment, camParamName, set_copy.mapper,
+                                        rowss, colss, angless, runNgImages);
+                                indexImageCutProcessDict[item.Key]++;
+                                continue;
+                            }
 
                             var dictImageKey = ImageKeys[item.Key][indexImageCutProcessDict[item.Key]];
                             var dictImage = Images[item.Key][indexImageCutProcessDict[item.Key]];
@@ -2384,6 +2453,7 @@ namespace _3DLaserGlueInspection
                                         Mat hXLDCont10mm = null;
                                         Mat lightXY = null;
                                         Mat xy = null;
+                                        Mat expandedPixels = null;
                                         bool hXLDCont10mmStored = false;
                                         bool outMaxRegionStored = false;
                                         bool outRegionRectangle2Stored = false;
@@ -2561,36 +2631,8 @@ namespace _3DLaserGlueInspection
 
                                             if (imageSet.轮廓检测)
                                             {
-                                                //ROI裁剪
-                                                Mat imgCut;
-                                                int LeftX = 0;
-                                                int TopY = 0;
-                                                if (imageSet.启用裁剪)
-                                                {
-                                                    int imageWidth, imageHeight;
-                                                    imageWidth = dictImage[imageKey].Cols;
-                                                    imageHeight = dictImage[imageKey].Rows;
-
-                                                    LeftX = (int)(imageWidth * imageSet.LeftX);
-                                                    TopY = (int)(imageHeight * imageSet.TopY);
-                                                    int cutWidth = (int)((imageSet.RightX - imageSet.LeftX) * imageWidth);
-                                                    int cutHeight = (int)((imageSet.DownY - imageSet.TopY) * imageHeight);
-                                                    imgCut = new Mat(dictImage[imageKey], new OpenCvSharp.Rect(LeftX, TopY, cutWidth, cutHeight));
-                                                }
-                                                else
-                                                {
-                                                    imgCut = dictImage[imageKey].Clone();
-                                                }
-                                                //激光轮廓提取
-                                                try
-                                                {
-                                                    Vision.getLaserPosition(imgCut, imageSet.minThreshold, imageSet.laserMinWidth,
-                                                        out xy, item.Value.OffsetX + LeftX, item.Value.OffsetY + TopY);
-                                                }
-                                                finally
-                                                {
-                                                    imgCut.Dispose();
-                                                }
+                                                xy = Vision.ExtractDetectionPixels(dictImage[imageKey], item.Value, imageSet,
+                                                    imageSet.isUseBaseLine, out expandedPixels);
 
                                                 #region 使用传感器中心移动轨迹计算夹角
                                                 int intervalCount = 1;
@@ -2674,8 +2716,8 @@ namespace _3DLaserGlueInspection
                                                                 Vision.singleFrameDetAndResult(hXLDContPorcess, imageSet, cutSet,
                                                                     ref singleFrameExistGlue, ref resultData, ref bResult,
                                                                     ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
-                                                                    baseLine: Vision.PrepareImageBaseLine(dictImage[imageKey], item.Value, hCamPar, LightInCam, imageSet, cutSet,
-                                                                        imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
+                                                                    baseLine: Vision.PrepareDetectionBaseLine(dictImage[imageKey], item.Value, hCamPar, LightInCam, imageSet, cutSet,
+                                                                        xy, expandedPixels, imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1),
                                                                     glueRoi: ImageGlueRoiSelection.Create(xy, item.Value, imageSet, dictImage[imageKey].Cols, dictImage[imageKey].Rows));
                                                                 if (!string.IsNullOrEmpty(resultData.glueRoiError))
                                                                     ShowMessage($"{item.Key} 参数 {parameterId}：{resultData.glueRoiError}", LogType.ng);
@@ -2918,6 +2960,7 @@ namespace _3DLaserGlueInspection
                                         }
                                         lightXY?.Dispose();
                                         xy?.Dispose();
+                                        expandedPixels?.Dispose();
                                     }
                                 FrameProcessingComplete:
                                     if (replayAlignedFrames)
@@ -2985,6 +3028,19 @@ namespace _3DLaserGlueInspection
 
                 while (true)//分段循环
                 {
+                    int shownSegment = indexResultShowDict[camParamTmp.Keys.First(camera => camParamTmp[camera].Enable)];
+                    if (shownSegment >= cutSets.Count) return;
+                    if (cutSets[shownSegment].UseLaserSectionFusion)
+                    {
+                        while (!completedFusionSegments.ContainsKey(shownSegment))
+                        {
+                            if (!bRobotRun || !bTaskRun || stop) return;
+                            Thread.Sleep(10);
+                        }
+                        foreach (var camera in camParamTmp.Where(camera => camera.Value.Enable))
+                            indexResultShowDict[camera.Key] = shownSegment + 1;
+                        continue;
+                    }
                     int indexImage = 0;
                     bool bRun = true;
                     while (bRun)//段内循环
@@ -3266,7 +3322,25 @@ namespace _3DLaserGlueInspection
             return true;
         }
 
-      
+        /// <summary>
+        /// 将仿真文件中的位姿按原录制顺序提供给图像处理任务。融合仿真直接发布已录制的样本，使任务在拍图过程中即可按时间键插值。
+        /// </summary>
+        /// <param name="keys">录制的递增时间键序列，单位与仿真图像时间键一致，长度已与位姿序列核对。</param>
+        /// <param name="poses">与时间键逐项对应的有效机器人位姿，由录制文件解析获得，可与时间键一同为空序列。</param>
+        /// <param name="hasFusionSections">本轮包含融合段时连续发布，否则按原有 20 毫秒间隔回放。</param>
+        /// <remarks>由当轮唯一的位姿任务调用。先写入位姿再发布对应时间键，保证并发读者看到时间键时能读到对应位姿；收到停止请求时结束发布。</remarks>
+        private void PublishRecordedRobotPoses(IList<long> keys, IList<PoseParameters> poses, bool hasFusionSections)
+        {
+            int count = keys.Count;
+            for (int i = 0; i < count && bRobotRun && !stop; i++)
+            {
+                robotPoseValues.Add(poses[i]);
+                robotPoseKeys.Add(keys[i]);
+                if (!hasFusionSections)
+                    Thread.Sleep(20);
+            }
+        }
+
         /// <summary>将已判为 NG 的帧加入本轮归档队列，同时投递相机列的界面更新。</summary>
         /// <param name="runNgImages">生产该帧的检测轮次队列，可以由多个相机任务并发写入。</param>
         /// <param name="frame">已写完检测数据的 NG 帧定位记录。</param>
@@ -3292,6 +3366,8 @@ namespace _3DLaserGlueInspection
             public readonly NgImageResultRecord Frame;
             /// <summary>提供画布的物理尺寸及坐标缩放倍数。</summary>
             private readonly CutSet cutSet;
+            /// <summary>本帧采用运动横截面投影坐标时为 true，用于还原归档图的画布偏移。</summary>
+            private readonly bool projected;
             /// <summary>本帧检测参数，提供各检测项和上下限。</summary>
             private readonly ImageSet imageSet;
             /// <summary>本帧测量数据和诊断信息，归档期间按只读使用。</summary>
@@ -3314,12 +3390,14 @@ namespace _3DLaserGlueInspection
             /// <param name="contour">检测模型持有的轮廓矩阵，可以为空；由创建方保证调用期间有效。</param>
             /// <param name="region">检测模型持有的胶区域矩阵，可以为空；由创建方保证调用期间有效。</param>
             /// <param name="rectangle">检测模型持有的外接矩形矩阵，可以为空；由创建方保证调用期间有效。</param>
+            /// <param name="projected">轮廓采用运动横截面投影坐标时为 true，绘图时加上截面附加偏移。</param>
             /// <remarks>矩阵复制失败时先释放已经取得的副本，再传播异常。</remarks>
             public NgInspectionImage(NgImageResultRecord frame, CutSet cutSet, ImageSet imageSet, Data data, BResult result,
-                Mat contour, Mat region, Mat rectangle)
+                Mat contour, Mat region, Mat rectangle, bool projected)
             {
                 Frame = frame;
                 this.cutSet = cutSet;
+                this.projected = projected;
                 this.imageSet = imageSet;
                 this.data = data;
                 this.result = result;
@@ -3336,13 +3414,14 @@ namespace _3DLaserGlueInspection
                 }
             }
 
-            /// <summary>按本帧归档时保留的轮廓和判定生成一张带叠加标注的 PNG。</summary>
+            /// <summary>使用本帧的轮廓坐标模式和判定绘制带叠加标注的 PNG，使存图与结果页的画布偏移一致。</summary>
             /// <param name="path">待创建的 PNG 完整路径，父目录必须已创建。</param>
             /// <exception cref="IOException">结果图文件创建或写入失败。</exception>
             /// <remarks>由存图线程调用，绘制结束前不得释放本帧矩阵。</remarks>
             public void Save(string path)
             {
-                GlobalVarAndFunc.SaveNgInspectionImage(path, cutSet, imageSet, contour, region, rectangle, data, result);
+                var offset = LaserSectionFusion.GetSectionDisplayOffset(cutSet, projected);
+                GlobalVarAndFunc.SaveNgInspectionImage(path, cutSet, imageSet, contour, region, rectangle, data, result, offset.X, offset.Y);
             }
 
             /// <summary>释放本记录独立持有的轮廓和区域矩阵；在所有读图操作结束后调用。</summary>
@@ -3397,7 +3476,7 @@ namespace _3DLaserGlueInspection
         }
 
         /// <summary>
-        /// 将当前产品的原图、NG 绘图数据和位姿集合按批移交给后台队列。
+        /// 将当前产品的原图、NG 绘图数据和位姿集合按批移交给后台队列，保留各张结果对应的画布坐标模式。
         /// 在锁内完成入队和原图集合交换，NG 帧的独立矩阵允许界面继续访问原检测结果。
         /// </summary>
         /// <param name="basePath">本轮检测的输出根目录，后台创建；应为合法的文件系统路径。</param>
@@ -3425,8 +3504,9 @@ namespace _3DLaserGlueInspection
                         outLineDict[camera][segment].TryGetValue(key, out Mat contour);
                         glueRegionDict[camera][segment].TryGetValue(key, out Mat region);
                         glueSmallRectRegionDict[camera][segment].TryGetValue(key, out Mat rectangle);
-                        ngImages.Add(new NgInspectionImage(frame, cutSet, imageSets[parameterId],
-                            glueDataDict[camera][segment][key], glueResultDict[camera][segment][key], contour, region, rectangle));
+                        var plot = GetResultPlotSettings(camera, segment, key, imageSets[parameterId]);
+                        ngImages.Add(new NgInspectionImage(frame, cutSet, plot.Settings,
+                            glueDataDict[camera][segment][key], glueResultDict[camera][segment][key], contour, region, rectangle, plot.Projected));
                     }
                     catch (Exception ex)
                     {
@@ -3660,15 +3740,14 @@ namespace _3DLaserGlueInspection
             }
         }
 
-        /// <summary>重置当轮 NG 列表，释放检测仍持有的图像和轮廓，再清空位姿及其他检测显示。</summary>
-        /// <remarks>由检测主线程在初始化下一轮时调用。先在界面线程清空 NG 行以终止回看，已移交的矩阵由保存队列管理。</remarks>
-        /// <summary>清理上一轮检测资源和界面结果，在释放帧数据之前先关闭该轮轨迹点选。</summary>
-        /// <remarks>由检测主流程调用；集合清理在 UI 线程同步执行，图像和矩阵由原清理流程释放。</remarks>
+        /// <summary>清理上一轮检测资源和界面结果；释放帧数据之前，先清除该轮轨迹点选、NG 列表和自动截面来源。</summary>
+        /// <remarks>检测主线程在上一轮检测任务结束后调用。与 UI 线程同步清除显示来源，等正在绘制的截面退出后再释放轮廓；已移交的矩阵由保存队列管理。</remarks>
         private void clearData()
         {
             System.Windows.Application.Current.Dispatcher.Invoke(() =>
             {
                 trajectoryFrames.Clear();
+                Volatile.Write(ref latestFusionDisplayFrame, null);
                 currentNgImages = new ConcurrentQueue<NgImageResultRecord>();
                 mainModel.NgImageResultRecords.Clear();
             });

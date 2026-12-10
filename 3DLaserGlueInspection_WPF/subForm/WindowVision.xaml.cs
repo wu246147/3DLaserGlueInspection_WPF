@@ -188,12 +188,12 @@ namespace _3DLaserGlueInspection.subForm
             toleranceRangeGrid.ContextMenu = new System.Windows.Controls.ContextMenu();
             toleranceRangeGrid.ContextMenu.Opened += (s, e) =>
             {
-                CreateRightClickMenu((System.Windows.Controls.ContextMenu)s, CopyToleranceRange);
+                CreateRightClickMenu((System.Windows.Controls.ContextMenu)s, CopyToleranceRange, true);
             };
             greenToleranceRangeGrid.ContextMenu = new System.Windows.Controls.ContextMenu();
             greenToleranceRangeGrid.ContextMenu.Opened += (s, e) =>
             {
-                CreateRightClickMenu((System.Windows.Controls.ContextMenu)s, CopyGreenToleranceRange);
+                CreateRightClickMenu((System.Windows.Controls.ContextMenu)s, CopyGreenToleranceRange, true);
             };
             useCroppintCheck.ContextMenu = new System.Windows.Controls.ContextMenu();
             useCroppintCheck.ContextMenu.Opened += (s, e) =>
@@ -584,7 +584,13 @@ namespace _3DLaserGlueInspection.subForm
             hWindowModel.finishCreatePolylineEventHandler -= finishCreatePolylineEven;
 
         }
-        private void CreateRightClickMenu(System.Windows.Controls.ContextMenu contextMenuStrip, Action<ImageSet, ImageSet> action)
+        /// <summary>生成按当前位置复制到全部图片或指定范围的菜单，融合段的公差复制可同步到每个位置的全部相机。</summary>
+        /// <param name="contextMenuStrip">要刷新菜单项的控件。</param>
+        /// <param name="action">参数复制委托，依次接收目标和来源图片配置。</param>
+        /// <param name="allFusionCameras">仅在融合段为 true 时逐位置更新全部相机，默认使用当前相机。</param>
+        /// <remarks>由设置线程生成和执行菜单，复制更新当前配方内存数据。</remarks>
+        private void CreateRightClickMenu(System.Windows.Controls.ContextMenu contextMenuStrip, Action<ImageSet, ImageSet> action,
+            bool allFusionCameras = false)
         {
             if (contextMenuStrip.Items.Count > 0)
             {
@@ -592,18 +598,16 @@ namespace _3DLaserGlueInspection.subForm
             }
             if (cutSetListBox.SelectedIndex >= 0 && selectCamListBox.SelectedIndex >= 0 && selectPictureListBox.SelectedIndex >= 0)
             {
-                var imageSets = set.CutSets[cutSetListBox.SelectedIndex].imageSet[selectCamListBox.SelectedIndex];
-                var dstImageSet = set.CutSets[cutSetListBox.SelectedIndex].imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex];
+                var current = set.CutSets[cutSetListBox.SelectedIndex];
+                var imageSets = current.imageSet[selectCamListBox.SelectedIndex];
+                var dstImageSet = imageSets[selectPictureListBox.SelectedIndex];
                 //复制至全部图片
                 System.Windows.Controls.MenuItem toolAll = new System.Windows.Controls.MenuItem();
                 toolAll.Header =  _3DLaserGlueInspection.Resources.LanguageDict.CopyToAllImages;
                 toolAll.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(255, 0, 0, 0));
                 toolAll.Click += (s0, e0) =>
                 {
-                    foreach (var imageSet in imageSets)
-                    {
-                        action.Invoke(imageSet, dstImageSet);
-                    }
+                    for (int parameter = 0; parameter < imageSets.Count; parameter++) CopyAt(parameter);
                 };
                 contextMenuStrip.Items.Add(toolAll);
                 //复制至范围图片
@@ -623,11 +627,21 @@ namespace _3DLaserGlueInspection.subForm
 
                         for (int k = startID; k <= endID; k++)
                         {
-                            action.Invoke(imageSets[k], dstImageSet);
+                            CopyAt(k);
                         }
                     }
                 };
                 contextMenuStrip.Items.Add(toolRange);
+
+                /// <summary>把菜单来源的设置复制到指定参数位置。</summary>
+                /// <param name="parameter">从零开始的目标参数 ID，须在当前相机列表内。</param>
+                void CopyAt(int parameter)
+                {
+                    if (current.UseLaserSectionFusion && allFusionCameras)
+                        CopyFusionToleranceAt(current, parameter, dstImageSet, action);
+                    else
+                        action(imageSets[parameter], dstImageSet);
+                }
             }
         }
 
@@ -640,6 +654,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <summary>
         /// 将基准线启用状态及其两组检测框复制到目标图片，并为每张图片保留独立的框对象。
         /// 检测框随启用基准线检测的右键复制操作一起复制，原图坐标标记和尺寸也同步复制，避免框坐标被误解。
+        /// 融合段复制启用状态时，由当前相机取得目标位置的唯一基准线。
         /// </summary>
         /// <param name="srcImageSet">接收复制结果的目标图片参数；该对象的基准线状态与检测框会被修改。</param>
         /// <param name="dstImageSet">提供基准线启用状态、检测框及原图坐标信息的源图片参数。</param>
@@ -653,6 +668,12 @@ namespace _3DLaserGlueInspection.subForm
             srcImageSet.baseLineInImageCoordinates = dstImageSet.baseLineInImageCoordinates;
             srcImageSet.baseLineImageWidth = dstImageSet.baseLineImageWidth;
             srcImageSet.baseLineImageHeight = dstImageSet.baseLineImageHeight;
+            if (cutSet?.UseLaserSectionFusion == true && srcImageSet.isUseBaseLine && selectCamListBox.SelectedIndex >= 0)
+            {
+                int camera = selectCamListBox.SelectedIndex;
+                int parameter = cutSet.imageSet[camera].IndexOf(srcImageSet);
+                if (parameter >= 0) LaserSectionFusion.SelectBaseLine(cutSet, parameter, camera);
+            }
             isAlter = true;
         }
         private void CopyUseHalfGlueWidth(ImageSet srcImageSet, ImageSet dstImageSet)
@@ -700,9 +721,20 @@ namespace _3DLaserGlueInspection.subForm
             isAlter = true;
         }
 
+        /// <summary>复制来源矩阵到目标参数，融合段同步目标位置的全部相机。</summary>
+        /// <param name="srcImageSet">接收矩阵的目标帧；融合段用于定位目标参数 ID。</param>
+        /// <param name="dstImageSet">提供原始精度矩阵的来源帧。</param>
         private void CopyCorrectionScaleSize(ImageSet srcImageSet, ImageSet dstImageSet)
         {
-            ApplyCorrectionMatrix(srcImageSet, dstImageSet.GetSizeCorrectionMatrix());
+            SizeCorrectionMatrix matrix = dstImageSet.GetSizeCorrectionMatrix();
+            if (cutSet?.UseLaserSectionFusion == true)
+            {
+                int parameter = cutSet.imageSet[selectCamListBox.SelectedIndex].IndexOf(srcImageSet);
+                if (parameter < 0) return;
+                SetFusionCorrectionMatrix(cutSet, parameter, parameter, matrix);
+            }
+            else
+                ApplyCorrectionMatrix(srcImageSet, matrix);
 
             isAlter = true;
 
@@ -761,6 +793,18 @@ namespace _3DLaserGlueInspection.subForm
             srcImageSet.greenAreaMin = dstImageSet.greenAreaMin ?? dstImageSet.areaMin;
             srcImageSet.greenAreaMax = dstImageSet.greenAreaMax ?? dstImageSet.areaMax;
             isAlter = true;
+        }
+
+        /// <summary>将同一参数位置的黄色或绿色公差同步到已配置的全部相机。</summary>
+        /// <param name="current">当前融合检测段。</param>
+        /// <param name="parameter">从零开始的参数 ID，缺少该位置的相机跳过。</param>
+        /// <param name="source">提供要同步的一组公差范围的来源帧。</param>
+        /// <param name="copyRange">只复制对应颜色的公差，依次接收目标和来源帧。</param>
+        private static void CopyFusionToleranceAt(CutSet current, int parameter, ImageSet source, Action<ImageSet, ImageSet> copyRange)
+        {
+            foreach (var camera in current.imageSet)
+                if (parameter < camera.Count && camera[parameter] != null)
+                    copyRange(camera[parameter], source);
         }
         private void CopyUseCrop(ImageSet srcImageSet, ImageSet dstImageSet)
         {
@@ -1180,6 +1224,10 @@ namespace _3DLaserGlueInspection.subForm
 
 
         }
+        /// <summary>保存检测参数并同步显示。融合段同步当前位置的公差，维护唯一基准线，在可能改变选机时刷新预览。</summary>
+        /// <param name="sender">产生修改的控件，用于区分相机启用、基准线、检测开关和 ROI 更新。</param>
+        /// <param name="e">控件改变事件，按只读使用。</param>
+        /// <remarks>只在 UI 线程执行；控件回填和拖动过程分别通过原有订阅及 ROI 状态防止重复写入。</remarks>
         void UpData(object sender, EventArgs e)
         {
             if (isUpdatingRoiControls) return;
@@ -1235,6 +1283,23 @@ namespace _3DLaserGlueInspection.subForm
                         var imageSet = cutSet.imageSet[selectCamListBox.SelectedIndex][selectPictureListBox.SelectedIndex];
 
                         Copy(imageSet);
+                        if (cutSet.UseLaserSectionFusion)
+                        {
+                            if (sender is System.Windows.Controls.TextBox changedRange && double.TryParse(changedRange.Text, out _))
+                            {
+                                if (toleranceRangeGrid.IsAncestorOf(changedRange))
+                                    CopyFusionToleranceAt(cutSet, selectPictureListBox.SelectedIndex, imageSet, CopyToleranceRange);
+                                else if (greenToleranceRangeGrid.IsAncestorOf(changedRange))
+                                    CopyFusionToleranceAt(cutSet, selectPictureListBox.SelectedIndex, imageSet, CopyGreenToleranceRange);
+                            }
+                            if (ReferenceEquals(sender, useBaseLineDetCheck) && imageSet.isUseBaseLine)
+                                LaserSectionFusion.SelectBaseLine(cutSet, selectPictureListBox.SelectedIndex, selectCamListBox.SelectedIndex);
+                            if (ReferenceEquals(sender, useBaseLineDetCheck) || ReferenceEquals(sender, outlineCheck)
+                                || ReferenceEquals(sender, _3DCloudDetCheck) || ReferenceEquals(sender, enableCam1Check)
+                                || ReferenceEquals(sender, enableCam2Check) || ReferenceEquals(sender, enableCam3Check)
+                                || ReferenceEquals(sender, enableCam4Check))
+                                UpdateFusionPreview(showImageComboBox.SelectedIndex == LaserSectionView);
+                        }
                         if (ReferenceEquals(this.imageSet, imageSet) && (ReferenceEquals(sender, leftRangeMinNumericUpDown)
                             || ReferenceEquals(sender, leftRangeMaxNumericUpDown) || ReferenceEquals(sender, topRangeMinNumericUpDown)
                             || ReferenceEquals(sender, topRangeMaxNumericUpDown)))
@@ -1246,7 +1311,7 @@ namespace _3DLaserGlueInspection.subForm
                 }
             }
         }
-        /// <summary>将当前界面可编辑值写入指定图片参数，供保存和批量参数复制复用。</summary>
+        /// <summary>将当前界面可编辑值写入指定图片参数；裁剪坐标与三位小数的回显相同时保留原始精度。</summary>
         /// <param name="imageSet">接收控件值的图片参数，不允许为空；几何框由各自的保存或复制逻辑处理。</param>
         /// <remarks>仅在 UI 线程调用；同步更新参数但不直接写入文件，沿用原有数值输入错误处理。</remarks>
         private void Copy(ImageSet imageSet)
@@ -1281,10 +1346,10 @@ namespace _3DLaserGlueInspection.subForm
                 imageSet.greenAreaMax = Convert.ToDouble(greenGlueAreaMaxNumericUpDown.Text);
                 imageSet.启用裁剪 = (bool)useCroppintCheck.IsChecked;
                 imageSet.isUseGlueRoi = useGlueRoiCheck.IsChecked == true;
-                imageSet.LeftX = Convert.ToDouble(leftRangeMinNumericUpDown.Text);
-                imageSet.RightX = Convert.ToDouble(leftRangeMaxNumericUpDown.Text);
-                imageSet.TopY = Convert.ToDouble(topRangeMinNumericUpDown.Text);
-                imageSet.DownY = Convert.ToDouble(topRangeMaxNumericUpDown.Text);
+                imageSet.LeftX = ReadCropBound(leftRangeMinNumericUpDown.Text, imageSet.LeftX);
+                imageSet.RightX = ReadCropBound(leftRangeMaxNumericUpDown.Text, imageSet.RightX);
+                imageSet.TopY = ReadCropBound(topRangeMinNumericUpDown.Text, imageSet.TopY);
+                imageSet.DownY = ReadCropBound(topRangeMaxNumericUpDown.Text, imageSet.DownY);
                 imageSet.离散去噪 = (bool)useDiscreteDenoisingCheck.IsChecked;
                 imageSet.分段距离 = Convert.ToDouble(discreteDenoisingDistNumericUpDown.Text);
                 imageSet.成段点数 = Convert.ToInt32(discreteDenoisingCountNumericUpDown.Text);
@@ -1319,7 +1384,8 @@ namespace _3DLaserGlueInspection.subForm
         /// 在相机或参数位置变化后，保存原参数的拖动框，再按临时映射加载实际图片和位姿。
         /// 参数加载独立于采集图像和机器人位姿，保证未加载采集数据时也能显示及保存移动后的图片参数。
         /// 二维位置视图由自己的刷新流程处理，即使选中行暂缺原图也保留底图用于浏览。
-        /// 当前和上一帧位姿有效时，使用传感器中心标定显示中心 XY 平面的投影夹角。
+        /// 当前和上一帧位姿有效时，使用传感器中心标定计算中心 XY 平面的投影夹角；数值回显中的裁剪坐标和夹角保留三位小数。
+        /// 融合段按 Cam1 配帧，刷新原始投影夹角，并按当前画面更新截面预览、基准线提示或正式检测结果。
         /// </summary>
         /// <remarks>
         /// 必须在 UI 线程调用；会更新当前图像和参数引用、控件事件订阅及显示框。
@@ -1488,7 +1554,7 @@ namespace _3DLaserGlueInspection.subForm
                         robotAndCamAngle = Vision.GetRobotAndCamAngle(SevenAxisRobotSupport.GetLegacyAngleType(handEyeType), CamToCam1, CenterToCam1, Cam1ToBase, CamToTool, currentRobotPose, lastRobotPose, null);
 
 
-                        robotAndCamAngleNumericUpDown.Text = robotAndCamAngle.ToString("F5");
+                        robotAndCamAngleNumericUpDown.Text = robotAndCamAngle.ToString("F3");
                        
 
                     }
@@ -1537,10 +1603,7 @@ namespace _3DLaserGlueInspection.subForm
                     greenGlueAreaMaxNumericUpDown.Text = (imageSet.greenAreaMax ?? imageSet.areaMax).ToString();
                     useCroppintCheck.IsChecked = imageSet.启用裁剪;
                     useGlueRoiCheck.IsChecked = imageSet.isUseGlueRoi;
-                    leftRangeMinNumericUpDown.Text = imageSet.LeftX.ToString();
-                    leftRangeMaxNumericUpDown.Text = imageSet.RightX.ToString();
-                    topRangeMinNumericUpDown.Text = imageSet.TopY.ToString();
-                    topRangeMaxNumericUpDown.Text = imageSet.DownY.ToString();
+                    ShowCropBounds(imageSet);
                     useDiscreteDenoisingCheck.IsChecked = imageSet.离散去噪;
                     discreteDenoisingDistNumericUpDown.Text = imageSet.分段距离.ToString();
                     discreteDenoisingCountNumericUpDown.Text = imageSet.成段点数.ToString();
@@ -1603,6 +1666,13 @@ namespace _3DLaserGlueInspection.subForm
             //刷新界面
             int showImageComboboxIndex = showImageComboBox.SelectedIndex;
 
+            if (showImageComboboxIndex == GlueDetectionResultView && IsFusionInspectionActive)
+            {
+                UpdateFusionView(LaserSectionFusion.EvaluationMode.Inspection);
+                return;
+            }
+            UpdateFusionPreview(showImageComboboxIndex == LaserSectionView);
+            if (showImageComboboxIndex == LaserSectionView) return;
 
             if (showImageComboboxIndex == 0)
             {
@@ -1694,6 +1764,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <summary>
         /// 保存当前图片尚未写回的拖动框，执行指定相机的参数移动，并清除旧引用及检测结果后刷新当前图片。
         /// 保持图片选择及显示框勾选状态；刷新前断开旧参数引用，避免旧检测框写回刚移动的参数。
+        /// 移入融合段的新基准线继承当前相机选择，并清除其他相机在对应目标位置的启用标记。
         /// </summary>
         /// <param name="frames">当前检测段、当前选中相机的参数列表，不允许为空且须包含 imageCount 个参数。</param>
         /// <param name="imageCount">当前检测段配置的图片数量，大于 0；超出数量的历史参数保持原样。</param>
@@ -1708,11 +1779,17 @@ namespace _3DLaserGlueInspection.subForm
         /// </remarks>
         private void ApplyImageParameterMove(List<ImageSet> frames, int imageCount, int startId, int endId, int targetStartId)
         {
-            ImageParameterMover.GetTargetEndId(imageCount, startId, endId, targetStartId);
+            int targetEndId = ImageParameterMover.GetTargetEndId(imageCount, startId, endId, targetStartId);
             if (startId == targetStartId)
                 return;
             SaveOriginalImageRegions(true);
             ImageParameterMover.Move(frames, imageCount, startId, endId, targetStartId);
+            if (cutSet?.UseLaserSectionFusion == true)
+            {
+                int camera = selectCamListBox.SelectedIndex;
+                for (int parameter = targetStartId; parameter <= targetEndId; parameter++)
+                    if (frames[parameter].isUseBaseLine) LaserSectionFusion.SelectBaseLine(cutSet, parameter, camera);
+            }
             isAlter = true;
             // 当前字段和拖动快照可能仍指向移动前的对象，刷新入口会先保存它们，因此必须先断开引用。
             imageSet = null;
@@ -1838,7 +1915,7 @@ namespace _3DLaserGlueInspection.subForm
             SelectedCamAndImage();
         }
 
-        /// <summary>切换当前检测段，按相机组刷新相机选择项，并回填显示、胶长和图片位置等段参数。</summary>
+        /// <summary>切换当前检测段，按相机组刷新相机选择项，并回填显示、融合、胶长和图片位置等段参数。</summary>
         /// <param name="sender">检测段列表，不读取其事件发送实例。</param>
         /// <param name="e">检测段选择变化事件，不修改事件标记。</param>
         /// <remarks>在 UI 线程调用；回填段参数时暂停写回订阅，避免覆盖新选中段的配置。</remarks>
@@ -1870,6 +1947,7 @@ namespace _3DLaserGlueInspection.subForm
                 if (cutSet != null)
                 {
                     UnLoadUpData();
+                    LoadFusionSettings(cutSet);
 
                     enableCam1Check.IsChecked = cutSet.CamEnabled[0];
                     enableCam2Check.IsChecked = cutSet.CamEnabled[1];
@@ -2359,6 +2437,45 @@ namespace _3DLaserGlueInspection.subForm
           
         }
 
+        /// <summary>读取裁剪输入框。控件仍显示原值的三位小数时直接使用原值，避免修改其他参数时截断裁剪精度。</summary>
+        /// <param name="text">裁剪坐标输入框的文本，使用当前界面区域格式。</param>
+        /// <param name="value">配方中保存的未舍入归一化坐标。</param>
+        /// <returns>原始值或用户新输入的坐标。</returns>
+        /// <exception cref="FormatException">用户输入无法转换为数值，由参数写回流程处理。</exception>
+        private static double ReadCropBound(string text, double value)
+        {
+            return text == value.ToString("F3") ? value : Convert.ToDouble(text);
+        }
+
+        /// <summary>统一以三位小数回显横向和纵向裁剪范围，回填期间暂停参数写回事件。</summary>
+        /// <param name="frame">当前要显示的图片参数，四个裁剪边界以原图归一化坐标存储。</param>
+        /// <remarks>在 UI 线程调用；只修改文本显示，并恢复调用前的写回状态。</remarks>
+        private void ShowCropBounds(ImageSet frame)
+        {
+            bool wasUpdating = isUpdatingRoiControls;
+            isUpdatingRoiControls = true;
+            try
+            {
+                leftRangeMinNumericUpDown.Text = frame.LeftX.ToString("F3");
+                leftRangeMaxNumericUpDown.Text = frame.RightX.ToString("F3");
+                topRangeMinNumericUpDown.Text = frame.TopY.ToString("F3");
+                topRangeMaxNumericUpDown.Text = frame.DownY.ToString("F3");
+            }
+            finally { isUpdatingRoiControls = wasUpdating; }
+        }
+
+        /// <summary>离开裁剪输入框时，以三位小数回显当前已接收的坐标。</summary>
+        /// <param name="sender">失去焦点的裁剪输入框。</param>
+        /// <param name="e">失去焦点事件，按只读使用。</param>
+        /// <remarks>在 UI 线程调用。参数由现有编辑事件接收，这里只刷新显示。</remarks>
+        private void CropRange_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (imageSet != null) ShowCropBounds(imageSet);
+        }
+
+        /// <summary>把原图裁剪框的像素边界保存为当前帧的归一化坐标，必要时刷新三位小数的回显及尺寸。</summary>
+        /// <param name="updateControls">为 true 时回填坐标框和物理尺寸标签。</param>
+        /// <remarks>在 UI 线程借用当前原图和裁剪框；框无效时保留上次有效坐标。</remarks>
         private void SaveRoiRegion(bool updateControls)
         {
             try
@@ -2372,23 +2489,16 @@ namespace _3DLaserGlueInspection.subForm
                 if (!(right > left) || !(bottom > top)) return;
                 if (Math.Abs(imageSet.LeftX - left) > 1e-12 || Math.Abs(imageSet.RightX - right) > 1e-12
                     || Math.Abs(imageSet.TopY - top) > 1e-12 || Math.Abs(imageSet.DownY - bottom) > 1e-12)
+                {
                     isAlter = true;
-                imageSet.LeftX = left;
-                imageSet.RightX = right;
-                imageSet.TopY = top;
-                imageSet.DownY = bottom;
+                    imageSet.LeftX = left;
+                    imageSet.RightX = right;
+                    imageSet.TopY = top;
+                    imageSet.DownY = bottom;
+                }
                 if (updateControls)
                 {
-                    // 直接更新当前帧，不通过 UpData 按已经切换的列表索引写入其他帧。
-                    isUpdatingRoiControls = true;
-                    try
-                    {
-                        leftRangeMinNumericUpDown.Text = left.ToString();
-                        leftRangeMaxNumericUpDown.Text = right.ToString();
-                        topRangeMinNumericUpDown.Text = top.ToString();
-                        topRangeMaxNumericUpDown.Text = bottom.ToString();
-                    }
-                    finally { isUpdatingRoiControls = false; }
+                    ShowCropBounds(imageSet);
                     UpdateRoiSizeLabels();
                 }
                 
@@ -3014,7 +3124,7 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>切换当前参数位置的显示方式；在二维位置视图中由映射后的图片位姿绘制可点选轨迹。</summary>
+        /// <summary>切换当前位置的显示方式。融合截面页预览几何，普通浏览三维涂胶结果时按当前检测段配置刷新检测结果。</summary>
         /// <param name="sender">显示方式选择控件，不读取其实例。</param>
         /// <param name="e">选择变化事件，不修改事件标记。</param>
         /// <remarks>在 UI 线程更新二维、三维显示并清空上一个视图的像素信息；当前位姿缺图时，二维位置视图仍可浏览其余可用帧。</remarks>
@@ -3023,6 +3133,18 @@ namespace _3DLaserGlueInspection.subForm
             if (hWindowModel != null)
                 hWindowModel.infoLabel.Content = string.Empty;
 
+            if (showImageComboBox.SelectedIndex == GlueDetectionResultView && IsFusionInspectionActive)
+            {
+                SaveOriginalImageRegions(true);
+                UpdateFusionView(LaserSectionFusion.EvaluationMode.Inspection);
+                return;
+            }
+            if (showImageComboBox.SelectedIndex == LaserSectionView)
+            {
+                SaveOriginalImageRegions(true);
+                UpdateFusionPreview(true);
+                return;
+            }
             if (showImageComboBox.SelectedIndex == TrajectoryPositionView)
             {
                 SaveOriginalImageRegions(true);
@@ -3514,11 +3636,11 @@ namespace _3DLaserGlueInspection.subForm
         }
 
         Dictionary<string, Task> tasks = new Dictionary<string, Task>();//相机-处理任务
-        /// <summary>按实际采集顺序提取各段点云，每张图片使用本批映射后的固定参数 ID。</summary>
+        /// <summary>按实际采集顺序提取各段点云，每张图片使用本批映射后的固定参数 ID；融合段辅助图按 Cam1 对齐。</summary>
         /// <param name="sender">点云提取按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>UI 线程准备映射后启动既有后台任务；任务只读映射，提取期间沿用既有操作约束。</remarks>
-        /// <summary>按当前参数批量提取三维点云并检测涂胶，使用各帧原图蓝框筛选涂胶及气泡点，保留完整基准轮廓。</summary>
+        /// <summary>按当前参数批量提取三维点云并检测涂胶。每帧联合提取检测轮廓和基准点，再按各自原图窗口取点。</summary>
         /// <param name="sender">触发点云提取的按钮。</param>
         /// <param name="e">按钮单击事件，不修改事件状态。</param>
         /// <remarks>沿用原有后台任务和界面调度流程；临时轮廓归原处理流程释放，ROI 索引不持有图像资源。</remarks>
@@ -3609,6 +3731,21 @@ namespace _3DLaserGlueInspection.subForm
                         var cutSet = set.CutSets[indexTaskCut];
                         alignmentSnapshot.TryGetValue(GetAlignmentKey(indexTaskCut, currentCamID), out int? offsetSnapshot);
                         var imageDict = Images[indexTaskCut][camKeyCopy];
+                        var cameraKeys = GetActualImageKeys(indexTaskCut, currentCamID);
+                        Dictionary<int, int> fusionMap = null;
+                        if (cutSet.UseLaserSectionFusion && currentCamID > 0)
+                        {
+                            fusionMap = new Dictionary<int, int>();
+                            var referenceKeys = GetActualImageKeys(indexTaskCut, 0);
+                            alignmentSnapshot.TryGetValue(GetAlignmentKey(indexTaskCut, 0), out int? anchorOffset);
+                            int parameterCount = Math.Min(cutSet.ImageNum, cutSet.imageSet[currentCamID].Count);
+                            for (int parameter = 0; parameter < parameterCount; parameter++)
+                            {
+                                int anchorId = ImageParameterAlignment.GetImageId(parameter, anchorOffset, referenceKeys?.Count ?? 0);
+                                int peerId = LaserSectionFusion.MatchImage(referenceKeys, anchorId, cameraKeys);
+                                if (peerId >= 0) fusionMap.Add(peerId, parameter);
+                            }
+                        }
 
                         var dictRobotPose = new Dictionary<long, PoseParameters>();
 
@@ -3625,12 +3762,13 @@ namespace _3DLaserGlueInspection.subForm
                         Point3DZsDict[camKeyCopy].Add(dictZ);
                         // 图片循环
                         int indexImage = -1;
-                        foreach (var camTimeKey in GetActualImageKeys(indexTaskCut, currentCamID))
+                        foreach (var camTimeKey in cameraKeys)
                         {
                             indexImage += 1;
 
                             int parameterId = ImageParameterAlignment.GetParameterId(indexImage, offsetSnapshot,
                                 Math.Min(cutSet.ImageNum, cutSet.imageSet[currentCamID].Count));
+                            if (fusionMap != null && !fusionMap.TryGetValue(indexImage, out parameterId)) continue;
                             if (parameterId < 0) continue;
                             var imageSet = cutSet.imageSet[currentCamID][parameterId];
 
@@ -3806,32 +3944,9 @@ namespace _3DLaserGlueInspection.subForm
                             //for (int i = 0; i < 100; i++)
                             {
                                 if (imageSet.轮廓检测)
+                                using (Mat xy = Vision.ExtractDetectionPixels(hImage_tmp, camParam, imageSet, imageSet.isUseBaseLine, out Mat expandedPixels))
+                                using (expandedPixels)
                                 {
-                                    Mat xy = new Mat();
-                                    Mat imgCut = new Mat();
-                                    int LeftX = 0;
-                                    int TopY = 0;
-                                    if (imageSet.启用裁剪)
-                                    {
-                                        //Vision.cutLight(xy, camParam, hImage, imageSet, out xyCut);
-                                        int imageWidth, imageHeight;
-                                        imageWidth = hImage_tmp.Cols;
-                                        imageHeight = hImage_tmp.Rows;
-
-                                        LeftX = (int)(imageWidth * imageSet.LeftX);
-                                        TopY = (int)(imageHeight * imageSet.TopY);
-                                        int cutWidth = (int)((imageSet.RightX - imageSet.LeftX) * imageWidth);
-                                        int cutHeight = (int)((imageSet.DownY - imageSet.TopY) * imageHeight);
-
-                                        imgCut = new Mat(hImage_tmp, new OpenCvSharp.Rect(LeftX, TopY, cutWidth, cutHeight));
-
-                                    }
-                                    else
-                                    {
-                                        imgCut = hImage_tmp.Clone();
-                                    }
-                                    Vision.getLaserPosition(imgCut, imageSet.minThreshold, imageSet.laserMinWidth, out xy, camParam.OffsetX + LeftX, camParam.OffsetY + TopY);
-
 
                                     // 法兰转动也可能移动传感器中心，由夹角函数判断中心是否有有效投影位移。
                                     if (imageSet.isUseAngleOpt && dictRobotPose.Count > 0)
@@ -3934,8 +4049,8 @@ namespace _3DLaserGlueInspection.subForm
                                                 //测试
                                                 Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2,
                                                     imageSet.isUseGlueRoi ? hXLDCont10mm : null,
-                                                    baseLine: Vision.PrepareImageBaseLine(hImage_tmp, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                                        imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
+                                                    baseLine: Vision.PrepareDetectionBaseLine(hImage_tmp, camParam, hCamPar, LightInCam, imageSet, cutSet,
+                                                        xy, expandedPixels, imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1),
                                                     glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage_tmp.Cols, hImage_tmp.Rows));
                                                 //计算涂胶体积
                                                 V = resultData.glueArea * PoseD;
@@ -4030,7 +4145,7 @@ namespace _3DLaserGlueInspection.subForm
 
         }
 
-        /// <summary>对当前参数位置执行三维切片检测，以映射后图片的实际时间戳定位已提取点云。</summary>
+        /// <summary>按映射后图片的实际时间戳定位已提取点云，执行三维切片检测并显示该切片的结果。</summary>
         /// <param name="sender">三维检测按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>UI 线程调用；没有对应采集图片时不执行，沿用既有检测和结果显示流程。</remarks>
@@ -4207,11 +4322,7 @@ namespace _3DLaserGlueInspection.subForm
 
                         //结果显示
 
-                        Dispatcher.Invoke(() =>
-                        {
-                            showImageComboBox.SelectedIndex = -1;
-                            showImageComboBox.SelectedIndex = 3;
-                        });
+                        Dispatcher.Invoke(ShowPreparedGlueResult);
 
                     }
                 }
@@ -4228,13 +4339,18 @@ namespace _3DLaserGlueInspection.subForm
             isSavePointCloud = (bool)saveCloudPointCheck.IsChecked;
         }
 
-        /// <summary>执行当前图片的三维涂胶单帧检测，保持完整基准线输入并按原图蓝框筛选涂胶及气泡轮廓。</summary>
-        /// <param name="sender">触发当前图片检测的按钮。</param>
+        /// <summary>执行三维涂胶单帧检测。手动点击时，融合段按在线规则选择单路或双路；其他调用计算并显示当前相机的结果。</summary>
+        /// <param name="sender">手动点击时为单帧检测按钮，自动试检和范围矫正调用时可为空。</param>
         /// <param name="e">单击事件，不修改事件状态。</param>
-        /// <remarks>在 UI 线程读取当前帧参数并显示结果；轮廓和基准线使用同一角度补偿比例，ROI 错误作为本帧 NG 原因显示。</remarks>
+        /// <remarks>在 UI 线程读取当前帧参数并显示结果。单路检测的胶轮廓和基准点来自一次联合提取；手动检测融合段时以 Cam1 时间对齐的帧为起点。</remarks>
         private void runButton_Click2(object sender, RoutedEventArgs e)
         {
-            
+            if (ReferenceEquals(sender, runButton) && cutSet?.UseLaserSectionFusion == true)
+            {
+                if (isAuto || isCorrectingRange) return;
+                ShowFusionInspectionResult();
+                return;
+            }
             if (hImage == null || hImage.IsDisposed || hImage.Empty())
             {
                 if (!isAuto)
@@ -4354,40 +4470,13 @@ namespace _3DLaserGlueInspection.subForm
             for (int i = 0; i < 1; i++)
             {
                 if (imageSet.轮廓检测)
+                using (Mat xy = Vision.ExtractDetectionPixels(hImage, camParam, imageSet, imageSet.isUseBaseLine, out Mat expandedPixels))
+                using (expandedPixels)
                 {
-                    //激光轮廓提取
-                    Mat xy = new Mat();
                     Mat lightXY = new Mat();
 
                     bool singleFrameExistOutline = false;
                     bool singleFrameExistGlue = false;
-
-                    Mat imgCut = new Mat();
-                    int LeftX = 0;
-                    int TopY = 0;
-                    if (imageSet.启用裁剪)
-                    {
-                        //Vision.cutLight(xy, camParam, hImage, imageSet, out xyCut);
-                        int imageWidth, imageHeight;
-                        imageWidth = hImage.Cols;
-                        imageHeight = hImage.Rows;
-
-                        LeftX = (int)(imageWidth * imageSet.LeftX);
-                        TopY = (int)(imageHeight * imageSet.TopY);
-                        int cutWidth = (int)((imageSet.RightX - imageSet.LeftX) * imageWidth);
-                        int cutHeight = (int)((imageSet.DownY - imageSet.TopY) * imageHeight);
-
-                        imgCut = new Mat(hImage, new OpenCvSharp.Rect(LeftX, TopY, cutWidth, cutHeight));
-                    }
-                    else
-                    {
-                        imgCut = hImage.Clone();
-                    }
-
-
-                    //修改，让相机拍照偏移值为0，测试用
-                    //Vision.getLaserPosition(imgCut, imageSet.minThreshold, out xy,  LeftX,  TopY);
-                     Vision.getLaserPosition(imgCut, imageSet.minThreshold, imageSet.laserMinWidth, out xy, camParam.OffsetX + LeftX, camParam.OffsetY + TopY);
 
 
                     ////添加
@@ -4493,8 +4582,8 @@ namespace _3DLaserGlueInspection.subForm
                                 
                                     // 气泡检测使用修正后的 hXLDCont10mm 原始点，胶水检测仍使用离散滤波后的点。
                                     Vision.singleFrameDetAndResult(hXLDCont10mm3D, imageSet, cutSet, ref singleFrameExistGlue, ref resultData, ref bResult, ref outMaxRegion, ref outRegionRectangle2, hXLDCont10mm,
-                                        baseLine: Vision.PrepareImageBaseLine(hImage, camParam, hCamPar, LightInCam, imageSet, cutSet,
-                                            imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1, extractedPixels: xy),
+                                        baseLine: Vision.PrepareDetectionBaseLine(hImage, camParam, hCamPar, LightInCam, imageSet, cutSet,
+                                            xy, expandedPixels, imageSet.isUseAngleOpt ? Vision.GetRobotAndCamAngleScale(robotAndCamAngle) : 1),
                                         glueRoi: ImageGlueRoiSelection.Create(xy, camParam, imageSet, hImage.Cols, hImage.Rows));
                                
                                    
@@ -4537,8 +4626,7 @@ namespace _3DLaserGlueInspection.subForm
             {
                 if (getOutlineResult)
                 {
-                    showImageComboBox.SelectedIndex = -1;
-                    showImageComboBox.SelectedIndex = 3;
+                    ShowPreparedGlueResult();
 
 
                 }
@@ -4549,8 +4637,8 @@ namespace _3DLaserGlueInspection.subForm
        
 
         /// <summary>
-        /// 使用同一组实际胶宽、胶高，逐张矫正当前检测段、当前相机中选定范围的图片。
-        /// 不切换列表选中项，也不调用按钮事件，避免自动检测、弹窗和 1000 次测试循环。
+        /// 使用同一组实测尺寸逐位置矫正。融合段用当帧投影截面试算并同步全部相机，其他段只矫正当前相机。
+        /// 保持列表选中项，后台试算后在 UI 线程提交，选中位置成功时刷新对应结果。
         /// </summary>
         /// <param name="sender">范围矫正按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
@@ -4571,11 +4659,13 @@ namespace _3DLaserGlueInspection.subForm
             int cutIndex = cutSetListBox.SelectedIndex;
             int cameraIndex = selectCamListBox.SelectedIndex;
             string cameraKey = $"Cam{cameraIndex + 1}";
+            bool fusion = cutSet.UseLaserSectionFusion;
+            SynchronizedList<long> imageKeys = null;
+            Dictionary<long, Mat> cameraImages = null;
             if (cutIndex < 0 || cameraIndex < 0 || cameraIndex >= cutSet.imageSet.Count
                 || ImageKeys.Count <= cutIndex || Images.Count <= cutIndex
-                || !ImageKeys[cutIndex].TryGetValue(cameraKey, out var imageKeys)
-                || !Images[cutIndex].TryGetValue(cameraKey, out var cameraImages)
-                || imageKeys.Count == 0)
+                || (!fusion && (!ImageKeys[cutIndex].TryGetValue(cameraKey, out imageKeys)
+                    || !Images[cutIndex].TryGetValue(cameraKey, out cameraImages) || imageKeys.Count == 0)))
             {
                 System.Windows.Forms.MessageBox.Show("当前检测段、当前相机没有可矫正的图片数据。");
                 return;
@@ -4615,11 +4705,15 @@ namespace _3DLaserGlueInspection.subForm
             var frameParameters = cutSet.imageSet[cameraIndex];
             // 在 UI 线程按每张图片的检测方式取真实胶宽，允许同一范围混合整胶、左侧和右侧。
             var actualWidths = new Dictionary<int, double>();
+            var fusionWidths = ReadActualCorrectionWidths();
             try
             {
-                for (int index = startId; index <= endId; index++)
-                    if (index < frameParameters.Count && frameParameters[index] != null)
-                        actualWidths[index] = GetActualCorrectionWidth(frameParameters[index]);
+                if (fusion)
+                    SaveOriginalImageRegions(true);
+                else
+                    for (int index = startId; index <= endId; index++)
+                        if (index < frameParameters.Count && frameParameters[index] != null)
+                            actualWidths[index] = GetActualCorrectionWidth(frameParameters[index]);
             }
             catch (Exception ex)
             {
@@ -4629,6 +4723,7 @@ namespace _3DLaserGlueInspection.subForm
             var failures = new List<string>();
             int successCount = 0;
             int relaxedCount = 0;
+            bool refreshFusionResult = false;
             isCorrectingRange = true;
             visionSettingsGrid.IsEnabled = false;
             correctionRangeStatusText.Text = $"0 / {selectedImageCount}";
@@ -4636,6 +4731,25 @@ namespace _3DLaserGlueInspection.subForm
             {
                 for (int index = startId; index <= endId; index++)
                 {
+                    if (fusion)
+                    {
+                        var trial = await Task.Run(() => CalibrateFusionFrame(cutSet, cutIndex, index, fusionWidths, actualHeight));
+                        using (trial.Outcome)
+                        {
+                            if (trial.Outcome.Error != null)
+                                failures.Add($"图像 ID {index}：{trial.Outcome.Error}");
+                            else
+                            {
+                                SetFusionCorrectionMatrix(cutSet, index, index, trial.Matrix);
+                                successCount++;
+                                if (trial.Outcome.UsedRelaxedTolerance) relaxedCount++;
+                                isAlter = true;
+                                refreshFusionResult |= index == selectPictureListBox.SelectedIndex;
+                            }
+                        }
+                        correctionRangeStatusText.Text = $"{index - startId + 1} / {selectedImageCount}";
+                        continue;
+                    }
                     int actualImageId = GetAlignedImageId(cutIndex, cameraIndex, index);
                     if (actualImageId < 0)
                     {
@@ -4694,6 +4808,7 @@ namespace _3DLaserGlueInspection.subForm
                 correctionRangeStatusText.Text = $"成功 {successCount} / 失败 {failures.Count}";
             }
 
+            if (refreshFusionResult) ShowFusionInspectionResult();
             string summary = $"局部图片矫正完成（图像 ID {startId}～{endId}）：成功 {successCount} 张，失败 {failures.Count} 项。";
             if (relaxedCount > 0)
                 summary += $"\r\n其中 {relaxedCount} 张按放宽精度 ±{CorrectionRelaxedSizeTolerance:F2} mm 通过。";
@@ -4909,7 +5024,7 @@ namespace _3DLaserGlueInspection.subForm
         /// <param name="glueRoi">输出同一原图的蓝框点索引，关闭独立涂胶检测时为空。</param>
         /// <returns>未乘尺寸矫正矩阵的完整轮廓，调用方负责释放。</returns>
         /// <exception cref="InvalidOperationException">原图裁剪、标定、位姿或轮廓参数无效，或没有有效轮廓。</exception>
-        /// <remarks>释放提取和标定的临时 Mat，不释放输入原图；调用期间相关参数不得并发修改。</remarks>
+        /// <remarks>联合提取一次激光并分别筛选涂胶和基准点。释放提取和标定的临时 Mat，不释放输入原图；调用期间相关参数不得并发修改。</remarks>
         private Mat GetCorrectionContour(Mat frameImage, ImageSet frameSet, string cameraKey,
             long imageKey, long? previousKey, CameraHandEyeType handEyeType, out double motionAngle, out BaseLineResult baseLine, out ImageGlueRoiSelection glueRoi)
         {
@@ -4935,7 +5050,7 @@ namespace _3DLaserGlueInspection.subForm
             var camera = GetCorrectionCameraParameter(Params.Param, cameraKey, "相机参数");
             var cameraCalibration = GetCorrectionCameraParameter(Params.CamPar, cameraKey, "相机内参");
             var lightPose = GetCorrectionCameraParameter(Params.LightInCam, cameraKey, "激光平面参数");
-            int left = 0, top = 0, width = frameImage.Cols, height = frameImage.Rows;
+            int width = frameImage.Cols, height = frameImage.Rows;
             if (frameSet.启用裁剪)
             {
                 if (!IsFiniteCorrectionValue(frameSet.LeftX) || !IsFiniteCorrectionValue(frameSet.RightX)
@@ -4943,20 +5058,16 @@ namespace _3DLaserGlueInspection.subForm
                     || frameSet.LeftX < 0 || frameSet.TopY < 0 || frameSet.RightX > 1 || frameSet.DownY > 1
                     || frameSet.LeftX >= frameSet.RightX || frameSet.TopY >= frameSet.DownY)
                     throw new InvalidOperationException("裁剪范围无效。");
-                left = (int)(frameImage.Cols * frameSet.LeftX);
-                top = (int)(frameImage.Rows * frameSet.TopY);
                 width = (int)(frameImage.Cols * (frameSet.RightX - frameSet.LeftX));
                 height = (int)(frameImage.Rows * (frameSet.DownY - frameSet.TopY));
             }
             if (width <= 0 || height <= 0)
                 throw new InvalidOperationException("裁剪图像为空。");
 
-            Mat pixels = null, lightPoints = null, contour = null;
+            Mat pixels = null, expandedPixels = null, lightPoints = null, contour = null;
             try
             {
-                using (Mat cropped = new Mat(frameImage, new OpenCvSharp.Rect(left, top, width, height)))
-                    Vision.getLaserPosition(cropped, frameSet.minThreshold, frameSet.laserMinWidth,
-                        out pixels, camera.OffsetX + left, camera.OffsetY + top);
+                pixels = Vision.ExtractDetectionPixels(frameImage, camera, frameSet, frameSet.isUseBaseLine, out expandedPixels);
                 if (pixels.Empty())
                     throw new InvalidOperationException("没有提取到激光轮廓。");
 
@@ -4968,8 +5079,8 @@ namespace _3DLaserGlueInspection.subForm
                     throw new InvalidOperationException("运动方向与相机夹角无法用于尺寸矫正。");
                 for (int index = 0; index < contour.Rows; index++)
                     contour.At<double>(index, 0) *= angleScale;
-                baseLine = Vision.PrepareImageBaseLine(frameImage, camera, cameraCalibration, lightPose,
-                    frameSet, cutSet, angleScale, false, pixels);
+                baseLine = Vision.PrepareDetectionBaseLine(frameImage, camera, cameraCalibration, lightPose,
+                    frameSet, cutSet, pixels, expandedPixels, angleScale, false);
                 glueRoi = ImageGlueRoiSelection.Create(pixels, camera, frameSet, frameImage.Cols, frameImage.Rows);
                 return contour;
             }
@@ -4981,6 +5092,7 @@ namespace _3DLaserGlueInspection.subForm
             finally
             {
                 pixels?.Dispose();
+                expandedPixels?.Dispose();
                 lightPoints?.Dispose();
             }
         }
@@ -5250,13 +5362,16 @@ namespace _3DLaserGlueInspection.subForm
             target.baseLineRegion2 = CloneCorrectionRegion(candidate.baseLineRegion2);
         }
 
+        /// <summary>读取当前帧的尺寸矫正矩阵，将胶宽、胶高矫正比例以三位小数显示。</summary>
+        /// <param name="frameSet">提供完整精度的尺寸矫正参数。</param>
+        /// <remarks>在 UI 线程更新只读控件。矫正矩阵无效时用短横线提示。</remarks>
         private void ShowCorrectionRatios(ImageSet frameSet)
         {
             try
             {
                 SizeCorrectionMatrix matrix = frameSet.GetSizeCorrectionMatrix();
-                correctionScaleSizeXNumericUpDown.Text = matrix.WidthRatio.ToString("G8");
-                correctionScaleSizeYNumericUpDown.Text = matrix.HeightRatio.ToString("G8");
+                correctionScaleSizeXNumericUpDown.Text = matrix.WidthRatio.ToString("F3");
+                correctionScaleSizeYNumericUpDown.Text = matrix.HeightRatio.ToString("F3");
             }
             catch (InvalidOperationException)
             {
@@ -5265,6 +5380,10 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>展示指定相机的矫正复检结果，以三位小数显示该帧的尺寸补偿系数和机器人夹角。</summary>
+        /// <param name="outcome">已成功计算的矫正结果，包含轮廓、测量和判定，调用期间须有效。</param>
+        /// <param name="frameSet">已提交的单帧检测参数，用于显示矫正系数和基准框。</param>
+        /// <remarks>在 UI 线程调用。显示控件持有轮廓和胶区 Mat 的独立副本，调用方仍负责释放 outcome。</remarks>
         private void ShowCorrectionFrameResult(CorrectionFrameResult outcome, ImageSet frameSet)
         {
             imageSet = frameSet;
@@ -5281,12 +5400,11 @@ namespace _3DLaserGlueInspection.subForm
             bResult = outcome.Inspection;
             robotAndCamAngle = outcome.MotionAngle;
             ShowCorrectionRatios(imageSet);
-            robotAndCamAngleNumericUpDown.Text = outcome.MotionAngle.ToString("F5");
+            robotAndCamAngleNumericUpDown.Text = outcome.MotionAngle.ToString("F3");
 
             hWindowModel.RemoveRect("baseLineRegion1");
             hWindowModel.RemoveRect("baseLineRegion2");
-            showImageComboBox.SelectedIndex = -1;
-            showImageComboBox.SelectedIndex = 3;
+            ShowPreparedGlueResult();
             RefreshCorrectionBaseLineRegions();
         }
 
@@ -5349,11 +5467,31 @@ namespace _3DLaserGlueInspection.subForm
             isAlter = true;
         }
 
+        /// <summary>读取当前界面的实测宽度，在界面线程按检测侧别解析。</summary>
+        /// <param name="frameSet">提供检测宽度侧别的逐帧参数。</param>
+        /// <returns>有效的实测胶宽，单位为毫米。</returns>
         private double GetActualCorrectionWidth(ImageSet frameSet)
         {
+            return ParseActualCorrectionWidth(frameSet, ReadActualCorrectionWidths());
+        }
+
+        /// <summary>读取实测宽度文本快照，供同步检测或后台逐帧矫正使用。</summary>
+        /// <returns>按整胶、左侧、右侧排列的原始文本，单位为毫米。</returns>
+        /// <remarks>只在 UI 线程调用；文本在实际检测侧别确定后再解析。</remarks>
+        private (string Whole, string Left, string Right) ReadActualCorrectionWidths()
+        {
+            return (actualGlueWidthNumericUpDown.Text, actualLeftGlueWidthNumericUpDown.Text, actualRightGlueWidthNumericUpDown.Text);
+        }
+
+        /// <summary>根据实际检测用的宽度侧别解析用户输入的实测胶宽。</summary>
+        /// <param name="frameSet">主相机实际参与判定的图片参数，含完整或半侧胶宽配置。</param>
+        /// <param name="widths">整胶、左侧、右侧三种实测宽度文本，使用当前区域格式。</param>
+        /// <returns>目标实测宽度，单位为毫米。</returns>
+        /// <exception cref="InvalidOperationException">所需侧别的输入缺失或不是有效正数。</exception>
+        private static double ParseActualCorrectionWidth(ImageSet frameSet, (string Whole, string Left, string Right) widths)
+        {
             int side = Vision.GetGlueWidthSide(frameSet);
-            string text = side == 1 ? actualLeftGlueWidthNumericUpDown.Text
-                : side == 2 ? actualRightGlueWidthNumericUpDown.Text : actualGlueWidthNumericUpDown.Text;
+            string text = side == 1 ? widths.Left : side == 2 ? widths.Right : widths.Whole;
             string label = side == 1 ? _3DLaserGlueInspection.Resources.LanguageDict.ActualLeftGlueWidth
                 : side == 2 ? _3DLaserGlueInspection.Resources.LanguageDict.ActualRightGlueWidth : _3DLaserGlueInspection.Resources.LanguageDict.ActuallyGlueWidth;
             if (!double.TryParse(text, out double width) || !IsPositiveCorrectionValue(width))
@@ -5361,21 +5499,38 @@ namespace _3DLaserGlueInspection.subForm
             return width;
         }
 
-        /// <summary>矫正当前固定参数位置，按临时映射取实际原图及其前一帧，成功后提交参数副本。</summary>
+        /// <summary>矫正当前固定参数位置。融合段使用在线投影截面试算并同步全部相机，其他段使用当前相机原轮廓。</summary>
         /// <param name="sender">单图矫正按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
         /// <remarks>UI 线程调用；没有实际图片时不执行，异常沿用既有事件边界提示。</remarks>
         private void correctionButton_Click(object sender, RoutedEventArgs e)
         {
-            if (isCorrectingRange || cutSet == null || imageSet == null || hImage == null || hImage.Empty())
+            if (isCorrectingRange || cutSet == null || imageSet == null
+                || (!cutSet.UseLaserSectionFusion && (hImage == null || hImage.Empty())))
                 return;
             try
             {
-                double actualWidth = GetActualCorrectionWidth(imageSet);
                 if (!double.TryParse(actualGlueHeightNumericUpDown.Text, out double actualHeight)
                     || !IsPositiveCorrectionValue(actualHeight))
                     throw new InvalidOperationException("请输入有效的实际胶高。");
                 int cutIndex = cutSetListBox.SelectedIndex;
+                if (cutSet.UseLaserSectionFusion)
+                {
+                    SaveOriginalImageRegions(true);
+                    int parameter = selectPictureListBox.SelectedIndex;
+                    var trial = CalibrateFusionFrame(cutSet, cutIndex, parameter, ReadActualCorrectionWidths(), actualHeight);
+                    using (trial.Outcome)
+                    {
+                        if (trial.Outcome.Error != null) throw new InvalidOperationException(trial.Outcome.Error);
+                        SetFusionCorrectionMatrix(cutSet, cutSet.isCoefficientSharing ? 0 : parameter,
+                            cutSet.isCoefficientSharing ? cutSet.ImageNum - 1 : parameter, trial.Matrix);
+                        isAlter = true;
+                        ShowFusionInspectionResult();
+                        System.Windows.Forms.MessageBox.Show(FormatCorrectionSuccess(trial.Outcome));
+                    }
+                    return;
+                }
+                double actualWidth = GetActualCorrectionWidth(imageSet);
                 int cameraIndex = selectCamListBox.SelectedIndex;
                 int pictureIndex = GetAlignedImageId(cutIndex, selectCamListBox.SelectedIndex, selectPictureListBox.SelectedIndex);
                 if (cutIndex < 0 || cameraIndex < 0 || pictureIndex < 0 || string.IsNullOrEmpty(camKey)
@@ -5387,7 +5542,7 @@ namespace _3DLaserGlueInspection.subForm
                     return;
 
                 ImageSet candidate = imageSet.Clone();
-                string completionMessage = _3DLaserGlueInspection.Resources.LanguageDict.CorrectionSuccessful;
+                string completionMessage;
                 long? previousKey = pictureIndex > 0 ? (long?)imageKeys[pictureIndex - 1] : null;
                 using (CorrectionFrameResult outcome = CorrectCalibrationFrame(hImage, candidate, camKey,
                     imageKeys[pictureIndex], previousKey, handEyeType, actualWidth, actualHeight))
@@ -5414,9 +5569,7 @@ namespace _3DLaserGlueInspection.subForm
                         CommitCorrectionParameters(change.Key, change.Value);
                     isAlter = true;
                     ShowCorrectionFrameResult(outcome, imageSet);
-                    if (outcome.UsedRelaxedTolerance)
-                        completionMessage += $"\r\n按放宽精度 ±{CorrectionRelaxedSizeTolerance:F2} mm 通过。"
-                            + $"复检胶宽 {outcome.Measurement.glueWidth:F4} mm，胶高 {outcome.Measurement.glueHeight:F4} mm。";
+                    completionMessage = FormatCorrectionSuccess(outcome);
                 }
                 System.Windows.Forms.MessageBox.Show(completionMessage);
             }
@@ -5424,6 +5577,18 @@ namespace _3DLaserGlueInspection.subForm
             {
                 System.Windows.Forms.MessageBox.Show(ex.Message);
             }
+        }
+
+        /// <summary>生成矫正成功后的提示，保留放宽误差时的实测复检结果。</summary>
+        /// <param name="outcome">已通过矫正复检的结果。</param>
+        /// <returns>可直接用于设置界面消息框的提示。</returns>
+        private static string FormatCorrectionSuccess(CorrectionFrameResult outcome)
+        {
+            string message = _3DLaserGlueInspection.Resources.LanguageDict.CorrectionSuccessful;
+            if (outcome.UsedRelaxedTolerance)
+                message += $"\r\n按放宽精度 ±{CorrectionRelaxedSizeTolerance:F2} mm 通过。"
+                    + $"复检胶宽 {outcome.Measurement.glueWidth:F4} mm，胶高 {outcome.Measurement.glueHeight:F4} mm。";
+            return message;
         }
 
         private void coefficientSharingCheck_Checked(object sender, RoutedEventArgs e)
@@ -5582,11 +5747,9 @@ namespace _3DLaserGlueInspection.subForm
         /// <summary>按胶长检测的参数 ID 范围遍历对应实际图片，累计胶长及参数起止 ID。</summary>
         /// <param name="sender">胶长检测按钮，不读取其状态。</param>
         /// <param name="e">点击事件，不修改事件标记。</param>
-        /// <remarks>在 UI 线程串行试检；缺少对应图片的位置不参与计算，结束后恢复交互状态。</remarks>
+        /// <remarks>在 UI 线程串行试检，切换结果页前进入自动试检状态。缺少对应图片的位置不参与计算，结束后恢复交互状态。</remarks>
         private void glueLenthDetButton_Click(object sender, RoutedEventArgs e)
         {
-            showImageComboBox.SelectedIndex = 3;
-
             //初始化
             glueLenthResultStartID = -1;
             glueLenthResultEndID = -1;
@@ -5595,20 +5758,19 @@ namespace _3DLaserGlueInspection.subForm
             glueLenth = -1;
 
             isAuto = true;
-            //遍历推理
-
-            for (int i = 0; i < cutSet.ImageNum; i++)
+            try
             {
-                if (i >= cutSet.glueStartID && cutSet.glueEndID > i
-                    && GetAlignedImageId(cutSetListBox.SelectedIndex, selectCamListBox.SelectedIndex, i) >= 0)
+                showImageComboBox.SelectedIndex = GlueDetectionResultView;
+                for (int i = 0; i < cutSet.ImageNum; i++)
                 {
-                    //切换图片
-                    selectPictureListBox.SelectedIndex = i;
-
+                    if (i >= cutSet.glueStartID && cutSet.glueEndID > i
+                        && GetAlignedImageId(cutSetListBox.SelectedIndex, selectCamListBox.SelectedIndex, i) >= 0)
+                    {
+                        selectPictureListBox.SelectedIndex = i;
+                    }
                 }
-
             }
-            isAuto = false;
+            finally { isAuto = false; }
 
             // 结果逻辑处理
             if (glueLenthResultStartID >= 0 && glueLenthResultEndID > glueLenthResultStartID)
@@ -5725,6 +5887,10 @@ namespace _3DLaserGlueInspection.subForm
             return changes.Count;
         }
 
+        /// <summary>将指定范围恢复为单位尺寸矩阵，融合段按参数 ID 同步初始化全部相机。</summary>
+        /// <param name="sender">触发范围初始化的按钮，不读取其状态。</param>
+        /// <param name="e">点击事件，按只读使用。</param>
+        /// <remarks>在 UI 线程修改参数，初始化完成后刷新范围内的当前结果。</remarks>
         private void correctionRangeInitButton_Click(object sender, RoutedEventArgs e)
         {
             if (isCorrectingRange || cutSet == null || cutSet.isCoefficientSharing)
@@ -5754,7 +5920,16 @@ namespace _3DLaserGlueInspection.subForm
             {
                 isCorrectingRange = true;
                 visionSettingsGrid.IsEnabled = false;
-                int count = InitializeCorrectionFrames(cutSet.imageSet[cameraIndex], startId, endId);
+                bool fusion = cutSet.UseLaserSectionFusion;
+                int count;
+                if (fusion)
+                {
+                    SaveOriginalImageRegions(true);
+                    SetFusionCorrectionMatrix(cutSet, startId, endId, new SizeCorrectionMatrix());
+                    count = endId - startId + 1;
+                }
+                else
+                    count = InitializeCorrectionFrames(cutSet.imageSet[cameraIndex], startId, endId);
                 isAlter = true;
                 correctionRangeStatusText.Text = $"已初始化 {count} 张";
                 string summary = $"局部图片矫正初始化完成（图像 ID {startId}～{endId}）：共 {count} 张。";
@@ -5765,7 +5940,13 @@ namespace _3DLaserGlueInspection.subForm
                     resultData = new Data();
                     ShowCorrectionRatios(imageSet);
                     RefreshCorrectionBaseLineRegions();
-                    if (hImage != null && currentRobotPose != null)
+                    if (fusion)
+                    {
+                        isCorrectingRange = false;
+                        if (GetAlignedImageId(cutSetListBox.SelectedIndex, 0, selectPictureListBox.SelectedIndex) >= 0)
+                            ShowFusionInspectionResult();
+                    }
+                    else if (hImage != null && currentRobotPose != null)
                     {
                         try { runButton_Click2(null, null); }
                         catch (Exception ex) { summary += "\r\n参数已初始化，但当前图片重检失败：" + ex.Message; }
@@ -5784,12 +5965,29 @@ namespace _3DLaserGlueInspection.subForm
             }
         }
 
+        /// <summary>恢复当前矩阵或共享范围的单位尺寸矩阵，融合段同步全部相机并刷新投影结果。</summary>
+        /// <param name="sender">触发初始化的按钮，不读取其状态。</param>
+        /// <param name="e">点击事件，按只读使用。</param>
+        /// <remarks>在 UI 线程处理，缺少采集图像时仍可初始化参数。</remarks>
         private void correctionInitButton_Click(object sender, RoutedEventArgs e)
         {
             if (isCorrectingRange || cutSet == null || imageSet == null)
                 return;
             try
             {
+                if (cutSet.UseLaserSectionFusion)
+                {
+                    SaveOriginalImageRegions(true);
+                    int parameter = selectPictureListBox.SelectedIndex;
+                    SetFusionCorrectionMatrix(cutSet, cutSet.isCoefficientSharing ? 0 : parameter,
+                        cutSet.isCoefficientSharing ? cutSet.ImageNum - 1 : parameter, new SizeCorrectionMatrix());
+                    isAlter = true;
+                    ShowCorrectionRatios(imageSet);
+                    if (GetAlignedImageId(cutSetListBox.SelectedIndex, 0, parameter) >= 0)
+                        ShowFusionInspectionResult();
+                    System.Windows.Forms.MessageBox.Show("矫正初始化成功");
+                    return;
+                }
                 var frames = cutSet.isCoefficientSharing
                     ? cutSet.imageSet[selectCamListBox.SelectedIndex] : new List<ImageSet> { imageSet };
                 InitializeCorrectionFrames(frames, 0, frames.Count - 1);

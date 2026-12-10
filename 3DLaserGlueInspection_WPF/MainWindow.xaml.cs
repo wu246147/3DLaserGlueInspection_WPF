@@ -21,6 +21,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using OpenCvSharp;
 
 using static _3DLaserGlueInspection.MainWindowModel;
@@ -44,6 +45,12 @@ namespace _3DLaserGlueInspection
         Thread mainThread = null;
         /// <summary>独立于检测启停的图片清理服务；窗口加载时创建，关闭时请求停止并释放计时器。</summary>
         private ImageCleanupService imageCleanupService;
+        /// <summary>主界面右侧融合截面的低优先级刷新计时器，由 UI 线程在窗口加载、关闭时启停。</summary>
+        private DispatcherTimer fusionDisplayTimer;
+        /// <summary>界面已绘制的自动截面，用引用识别有无新结果，每轮开始时清空。</summary>
+        private FusionDisplayFrame displayedFusionFrame;
+        /// <summary>用户已在本轮选帧回看时暂停自动截面刷新，只在 UI 线程访问。</summary>
+        private bool inspectionReviewPinned;
 
         //JAKARobot robot = new JAKARobot();
 
@@ -54,7 +61,7 @@ namespace _3DLaserGlueInspection
         //readonly Wpf_halcon.ImageControl2 hWindowControl = new Wpf_halcon.ImageControl2();
 
         /// <summary>
-        /// 初始化主窗口和数据模型，按现有配置创建机器人与 PLC 实例，绑定界面及运行完成通知。
+        /// 初始化主窗口和数据模型，从程序集读取标题版本，按现有配置创建机器人与 PLC 实例并绑定运行完成通知。
         /// 选择 PI 通讯时订阅收发日志；保留各机器人现有的连接方式初始化和语言选择。
         /// </summary>
         /// <remarks>必须在 UI 线程创建；通讯和运行通知订阅在 Window_Closing 中解除，设备的运行及清理由主流程负责。</remarks>
@@ -66,6 +73,7 @@ namespace _3DLaserGlueInspection
             }
 
             InitializeComponent();
+            Lable_Title.ContentStringFormat = $"   {{0}} {typeof(MainWindow).Assembly.GetName().Version} ";
             model = new MainWindowModel();
             this.DataContext = model.mainModel;
             model.RunFinished += OnRunFinished;
@@ -128,7 +136,7 @@ namespace _3DLaserGlueInspection
             }
         }
         /// <summary>
-        /// 主窗口加载后绑定图像、点云及相机数量通知，创建独立的每日图片清理服务，再自动调用启停入口启动主流程。
+        /// 主窗口加载后绑定图像、点云及相机数量通知，启动融合截面刷新和每日图片清理，再通过启停入口启动主流程。
         /// 自动启动复用按钮入口的仿真路径检查、线程检查和菜单状态控制，与 PI 调试版本保持一致。
         /// </summary>
         /// <param name="sender">触发 Loaded 事件的主窗口，本方法不读取该参数。</param>
@@ -146,7 +154,7 @@ namespace _3DLaserGlueInspection
             model.DispPolylineHWindowNumericalModelDiagramEvent += hWindowModel.AddPolyline;
             hWindowModel.PreviewMouseLeftButtonUp += InspectionTrajectory_MouseLeftButtonUp;
 
-            model.DispClearHWindowControlEvent += hWindowControl.ClearChildren;
+            model.DispClearHWindowControlEvent += ClearInspectionDisplay;
             model.DispImageWithoutCloneHWindowControlEvent += hWindowControl.SetImageSource;
             model.DispTextInImageHWindowControlEvent += hWindowControl.AddTextBlock;
             model.DispTextInWindowHWindowControlEvent += hWindowControl.AddTextBlock;
@@ -168,6 +176,13 @@ namespace _3DLaserGlueInspection
 
             imageCleanupService = new ImageCleanupService(GetImageCleanupConfigFiles, WriteImageCleanupLog,
                 System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data", "ImageCleanupState.xml"));
+
+            fusionDisplayTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(150)
+            };
+            fusionDisplayTimer.Tick += OnFusionDisplayTick;
+            fusionDisplayTimer.Start();
 
             // 显示订阅完成后复用现有启动入口，保持参数校验和运行状态控制一致。
             ButtonRun_Click(null, null);
@@ -215,12 +230,17 @@ namespace _3DLaserGlueInspection
             model.WriteLog(message, LogType.normal, e.Timestamp);
         }
 
-        /// <summary>窗口关闭时请求主流程及图片清理停止，并解除运行完成和 PI 收发日志订阅，避免退出期间继续回调窗口。</summary>
+        /// <summary>窗口关闭时停止截面刷新并请求主流程及图片清理停止，解除运行完成和 PI 收发日志订阅。</summary>
         /// <param name="sender">正在关闭的主窗口，本方法不读取该参数。</param>
         /// <param name="e">WPF 关闭事件参数，本方法不更改取消状态。</param>
         /// <remarks>仅在 UI 线程调用；此处不等待主线程退出，通讯和相机仍由主流程的 finally 负责关闭。</remarks>
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            if (fusionDisplayTimer != null)
+            {
+                fusionDisplayTimer.Stop();
+                fusionDisplayTimer.Tick -= OnFusionDisplayTick;
+            }
             model.stop = true;
             imageCleanupService?.Dispose();
             model.RunFinished -= OnRunFinished;
@@ -601,7 +621,7 @@ namespace _3DLaserGlueInspection
 
         }
 
-        /// <summary>切换到产品页签时显示三维结果，切回 NG 页签时恢复选中帧的二维结果。</summary>
+        /// <summary>按结果页签切换三维产品结果、二维图片列表及 NG 选中帧。</summary>
         /// <param name="sender">主窗口结果页签控件。</param>
         /// <param name="e">选择变更事件，使用事件源过滤内部表格传来的选择变更。</param>
         /// <remarks>仅在界面线程处理；控件初始化时页签引用可能尚未就绪。</remarks>
@@ -612,13 +632,45 @@ namespace _3DLaserGlueInspection
 
             if (productResultTab?.IsSelected == true)
                 Show3DWindow();
+            else if (pictureListTab?.IsSelected == true)
+                Show2DWindow();
             else if (ngResultTab?.IsSelected == true)
                 ShowSelectedNgImage();
+        }
+
+        /// <summary>清除上一轮右侧结果及手动选帧状态，让下一轮的首个有效截面可以自动显示。</summary>
+        /// <remarks>检测主线程通过 Dispatcher 同步调用，本方法在 UI 线程操作显示控件和自动刷新状态。</remarks>
+        private void ClearInspectionDisplay()
+        {
+            displayedFusionFrame = null;
+            inspectionReviewPinned = false;
+            hWindowControl.Clear();
+        }
+
+        /// <summary>按计时器间隔绘制最新已完成的融合截面，并复用原有的胶宽、胶高和基准线绘图。</summary>
+        /// <param name="sender">界面刷新计时器，本方法不读取其实例。</param>
+        /// <param name="e">计时器事件参数，本方法不读取其内容。</param>
+        /// <remarks>仅在 UI 线程运行；用户查看历史帧或三维画面时暂停。只读取本轮结果持有的矩阵，绘制完成后无需释放。</remarks>
+        private void OnFusionDisplayTick(object sender, EventArgs e)
+        {
+            if (inspectionReviewPinned || !hWindowControl.IsVisible || showing)
+                return;
+
+            var frame = model.LatestFusionDisplayFrame;
+            if (frame == null || ReferenceEquals(displayedFusionFrame, frame))
+                return;
+
+            var offset = LaserSectionFusion.GetSectionDisplayOffset(frame.Cut, true);
+            GlobalVarAndFunc.ShowImageData(frame.Cut.ShowWidth, frame.Cut.ShowHeight, frame.Cut, frame.Result.PlotSettings,
+                frame.Contour, frame.Region, frame.Rectangle, frame.Result.Data, frame.Result.Verdict,
+                ref hWindowControl, ref showing, ref olockShow, offset.X, offset.Y);
+            displayedFusionFrame = frame;
         }
 
         /// <summary>
         /// 从已显示的二维检测结果中选取离点击最近的帧，切换到图片列表并滚动到对应单元格。
         /// 同一帧有多台相机时优先沿用当前相机列，其次选择第一个有图片的可见列。
+        /// 融合段使用 Cam1 轨迹索引定位实际提交判定的主相机单元格。
         /// </summary>
         /// <param name="sender">主界面二维轨迹控件，不读取其实例。</param>
         /// <param name="e">左键释放事件；成功选中单元格时标记为已处理。</param>
@@ -631,13 +683,20 @@ namespace _3DLaserGlueInspection
             string frameNumber = $"{frame.SegmentIndex}:{frame.ImageIndex}";
             System.Windows.Controls.DataGrid currentGrid = ngResultTab.IsSelected ? ngResultDataGrid : _2DResultDataGrid;
             int preferredCamera = currentGrid.Columns.IndexOf(currentGrid.CurrentColumn);
+            bool fusion = model.TryGetFusionReviewFrame(0, frame.SegmentIndex, frame.ImageIndex, out var review);
+            if (fusion)
+            {
+                preferredCamera = review.Camera;
+                frameNumber = $"{frame.SegmentIndex}:{review.Image}";
+            }
             var cell = new DataGridCellInfo();
             foreach (ImageResultRecord row in _2DResultDataGrid.Items)
             {
                 for (int cameraIndex = 0; cameraIndex < _2DResultDataGrid.Columns.Count; cameraIndex++)
                 {
                     var column = _2DResultDataGrid.Columns[cameraIndex];
-                    if (column.Visibility != Visibility.Visible || GetImageListFrameNumber(row, cameraIndex) != frameNumber)
+                    if ((fusion && cameraIndex != preferredCamera) || column.Visibility != Visibility.Visible
+                        || GetImageListFrameNumber(row, cameraIndex) != frameNumber)
                         continue;
                     if (!cell.IsValid || cameraIndex == preferredCamera)
                         cell = new DataGridCellInfo(row, column);
@@ -673,7 +732,7 @@ namespace _3DLaserGlueInspection
             }
         }
 
-        /// <summary>从原图片列表选中的单元格解析相机、检测段和段内帧号，显示相应的二维检测结果。</summary>
+        /// <summary>从原图片列表选中的单元格解析相机、检测段和段内帧号，显示该帧并暂停本轮自动刷新。</summary>
         /// <param name="sender">原图片结果表格。</param>
         /// <param name="e">单元格选择变更事件；空位置没有可回看的帧。</param>
         /// <remarks>仅在界面线程调用。</remarks>
@@ -689,7 +748,10 @@ namespace _3DLaserGlueInspection
             var indices = frameNumber?.Split(':');
             if (indices?.Length == 2 && int.TryParse(indices[0], out int segmentIndex)
                 && int.TryParse(indices[1], out int imageIndex))
+            {
+                inspectionReviewPinned = true;
                 ShowInspectionFrame(cameraIndex, segmentIndex, imageIndex);
+            }
         }
 
         /// <summary>当 NG 列表选中单元格变化时，尝试查看该相机单元格的二维检测结果。</summary>
@@ -702,7 +764,7 @@ namespace _3DLaserGlueInspection
                 ShowSelectedNgImage();
         }
 
-        /// <summary>从 NG 列表当前选中的相机列和行定位二维检测帧，空白格不触发结果切换。</summary>
+        /// <summary>从 NG 列表当前选中的相机列和行定位二维检测帧并暂停本轮自动刷新，空白格不触发结果切换。</summary>
         /// <remarks>由界面线程在选中单元格或切回 NG 页签时调用，按照列的定义顺序识别相机。</remarks>
         private void ShowSelectedNgImage()
         {
@@ -714,11 +776,12 @@ namespace _3DLaserGlueInspection
             if (!(cell.Item is NgImageResultRow row) || !(row.GetFrame(cameraIndex) is NgImageResultRecord frame))
                 return;
 
+            inspectionReviewPinned = true;
             Show2DWindow();
             ShowInspectionFrame(cameraIndex, frame.SegmentIndex, frame.ImageIndex, frame.ImageKey);
         }
 
-        /// <summary>定位本轮检测帧并按对齐后的参数绘制二维结果和检测位置。</summary>
+        /// <summary>定位本轮检测帧并绘制二维结果和检测位置；融合模式的单路和双路结果按保存的截面坐标绘制。</summary>
         /// <param name="cameraIndex">相机索引，范围为 0 到 3，分别对应 Cam1 到 Cam4。</param>
         /// <param name="segmentIndex">当前产品从零开始的检测段索引。</param>
         /// <param name="imageIndex">该检测段从零开始的采集帧索引。</param>
@@ -728,8 +791,14 @@ namespace _3DLaserGlueInspection
         {
             try
             {
+                if (model == null) return;
+                if (!ngImageKey.HasValue && model.TryGetFusionReviewFrame(cameraIndex, segmentIndex, imageIndex, out var review))
+                {
+                    cameraIndex = review.Camera;
+                    imageIndex = review.Image;
+                }
                 string cameraKey = $"Cam{cameraIndex + 1}";
-                if (model == null || !model.ImageKeys.TryGetValue(cameraKey, out var segments)
+                if (!model.ImageKeys.TryGetValue(cameraKey, out var segments)
                     || segmentIndex < 0 || segmentIndex >= segments.Count)
                     return;
 
@@ -763,6 +832,8 @@ namespace _3DLaserGlueInspection
                 var imageSets = cutSet.imageSet[cameraIndex];
                 int parameterId = model.GetRuntimeParameterId(cameraKey, segmentIndex, imageIndex,
                     Math.Min(cutSet.ImageNum, imageSets.Count));
+                var plot = model.GetResultPlotSettings(cameraKey, segmentIndex, imageKey, parameterId >= 0 ? imageSets[parameterId] : null);
+                var offset = LaserSectionFusion.GetSectionDisplayOffset(cutSet, plot.Projected);
 
                 var size = model.displaySize[cameraKey][segmentIndex];
                 int width = (int)size.Width;
@@ -774,13 +845,13 @@ namespace _3DLaserGlueInspection
                     && (ngImageKey.HasValue || region != null || data.baseLineFit?.IsValid == true)
                     && model.glueResultDict[cameraKey][segmentIndex].TryGetValue(imageKey, out BResult result))
                 {
-                    GlobalVarAndFunc.ShowImageData(width, height, cutSet, imageSets[parameterId], contour,
-                        region, rectangle, data, result, ref hWindowControl, ref showing, ref olockShow);
+                    GlobalVarAndFunc.ShowImageData(width, height, cutSet,
+                        plot.Settings, contour, region, rectangle, data, result, ref hWindowControl, ref showing, ref olockShow, offset.X, offset.Y);
                 }
                 else if (contour != null)
                 {
                     GlobalVarAndFunc.ShowImageData(width, height, cutSet, contour,
-                        ref hWindowControl, ref showing, ref olockShow);
+                        ref hWindowControl, ref showing, ref olockShow, offset.X, offset.Y);
                 }
                 else
                 {

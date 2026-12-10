@@ -81,6 +81,20 @@
                             </Border>
                             <Label  Content="{x:Static resx:LanguageDict.HandleMagnification}" FontSize="14" Foreground="White" Margin="0,482,0,0" VerticalAlignment="Top" HorizontalAlignment="Center" Width="108"/>
                             <TextBox x:Name="scaleSizeNumericUpDown" FontSize="14"  HorizontalAlignment="Center" Margin="0,534,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="92" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                            <StackPanel Margin="5,571,5,8" VerticalAlignment="Top">
+                                <CheckBox x:Name="laserSectionFusionCheck" Foreground="White" AutomationProperties.Name="多相机融合"
+                                          Checked="LaserSectionFusionSettings_Changed" Unchecked="LaserSectionFusionSettings_Changed">
+                                    <TextBlock>多相机<LineBreak/>融合</TextBlock>
+                                </CheckBox>
+                                <Label Content="融合角度（°）" Foreground="White" Target="{Binding ElementName=laserSectionFusionAngle}"/>
+                                <TextBox x:Name="laserSectionFusionAngle" LostFocus="LaserSectionFusionSettings_Changed"
+                                         ToolTip="原始夹角最小的相机是主相机。主相机的夹角超过此值时，在环形相邻两台中选一台融合。有效范围为 0～180 度。"
+                                         IsEnabled="{Binding IsChecked, ElementName=laserSectionFusionCheck}"/>
+                                <Label Content="中心点数" Foreground="White" Target="{Binding ElementName=laserSectionCenterPointCount}"/>
+                                <TextBox x:Name="laserSectionCenterPointCount" LostFocus="LaserSectionFusionSettings_Changed"
+                                         ToolTip="拟合胶向使用的连续 Cam1 中心点数（含当前帧），至少为 2。"
+                                         IsEnabled="{Binding IsChecked, ElementName=laserSectionFusionCheck}"/>
+                            </StackPanel>
 
 
 
@@ -136,6 +150,7 @@
                     <ComboBoxItem Content="{x:Static resx:LanguageDict._3DGluingInspectionResults}"/>
                     <ComboBoxItem Content="{x:Static resx:LanguageDict.CurrentPoseDetection}"/>
                     <ComboBoxItem Content="{x:Static resx:LanguageDict.CurrentLocation2D}"/>
+                    <ComboBoxItem Content="融合截面"/>
                 </ComboBox>
                 <TextBlock x:Name="imageAlignmentStatusText" Margin="0,27,0,0" Height="40" VerticalAlignment="Top" Foreground="White" TextWrapping="Wrap" Text="请选择检测段、相机及参数位置"/>
                 <local:ImageControl2 x:Name="hWindowModel" Grid.Column="0" Grid.Row="0" Margin="0,68,0,0" />
@@ -161,6 +176,16 @@
                         <TextBox x:Name="threNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="182,204,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
                         <Label  Content="{x:Static resx:LanguageDict.MinimumWidth}" FontSize="14" Foreground="White"  HorizontalAlignment="Left" Margin="60,237,0,0" VerticalAlignment="Top"/>
                         <TextBox x:Name="laserMinWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="182,240,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="116" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
+                        <StackPanel Margin="47,275,0,0" VerticalAlignment="Top" IsEnabled="False" ToolTip="{x:Static resx:LanguageDict.GlueRoiDescription}">
+                            <CheckBox x:Name="useGlueRoiCheck" Content="{x:Static resx:LanguageDict.EnableGlueRoi}" FontSize="14" Foreground="White"/>
+                            <CheckBox x:Name="showGlueRoiCheck" Content="{x:Static resx:LanguageDict.ShowGlueRoi}" FontSize="14" Foreground="White"
+                                      Checked="ShowGlueRoi_Checked" Unchecked="ShowGlueRoi_Checked"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Label Content="{x:Static resx:LanguageDict.CameraAndMovementDirectionAngle}" FontSize="14" Foreground="White"/>
+                                <TextBox x:Name="robotAndCamAngleNumericUpDown" Width="75" FontSize="14" Text="0.000" IsReadOnly="True"/>
+                            </StackPanel>
+                            <CheckBox x:Name="isUseAngleOptCheck" Content="{x:Static resx:LanguageDict.UseAngleOptimization}" FontSize="14" Foreground="White"/>
+                        </StackPanel>
 
                     </Grid>
 
@@ -368,8 +393,8 @@
                                                         <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActualLeftGlueWidth}" FontSize="14" Foreground="White" Margin="5,113,0,0" VerticalAlignment="Top"/>
                                                         <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActualRightGlueWidth}" FontSize="14" Foreground="White" Margin="5,148,0,0" VerticalAlignment="Top"/>
                                                         <Label HorizontalAlignment="Left" Content="{x:Static resx:LanguageDict.ActuallyGlueHeight}" FontSize="14" Foreground="White" Margin="5,183,0,0" VerticalAlignment="Top"/>
-                                                        <TextBox x:Name="correctionScaleSizeXNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,10,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
-                                                        <TextBox x:Name="correctionScaleSizeYNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,45,0,0" TextWrapping="Wrap" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
+                                                        <TextBox x:Name="correctionScaleSizeXNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,10,0,0" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
+                                                        <TextBox x:Name="correctionScaleSizeYNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,45,0,0" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" />
                                                         <TextBox x:Name="actualGlueWidthNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="158,80,0,0" TextWrapping="Wrap" Text="0" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" VerticalAlignment="Top" />
                                                         <TextBox x:Name="actualLeftGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,115,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
                                                         <TextBox x:Name="actualRightGlueWidthNumericUpDown" FontSize="14" HorizontalAlignment="Left" Margin="158,150,0,0" Text="0" VerticalAlignment="Top" Width="84" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" />
@@ -428,21 +453,17 @@
                                                         <RowDefinition Height="Auto" MinHeight="34"/>
                                                     </Grid.RowDefinitions>
                                                     <Label Content="{x:Static resx:LanguageDict.HorizontalRange}" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                                    <TextBox x:Name="leftRangeMinNumericUpDown" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <TextBox x:Name="leftRangeMinNumericUpDown" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" LostFocus="CropRange_LostFocus"/>
                                                     <Label Grid.Column="2" Content="~" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                                    <TextBox x:Name="leftRangeMaxNumericUpDown" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <TextBox x:Name="leftRangeMaxNumericUpDown" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" LostFocus="CropRange_LostFocus"/>
                                                     <Label x:Name="roiWidthLabel" Grid.Column="4" Content="-- mm" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
                                                     <Label Grid.Row="1" Content="{x:Static resx:LanguageDict.VerticalRange}" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                                    <TextBox x:Name="topRangeMinNumericUpDown" Grid.Row="1" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <TextBox x:Name="topRangeMinNumericUpDown" Grid.Row="1" Grid.Column="1" FontSize="14" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" LostFocus="CropRange_LostFocus"/>
                                                     <Label Grid.Row="1" Grid.Column="2" Content="~" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
-                                                    <TextBox x:Name="topRangeMaxNumericUpDown" Grid.Row="1" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput"/>
+                                                    <TextBox x:Name="topRangeMaxNumericUpDown" Grid.Row="1" Grid.Column="3" FontSize="14" TextWrapping="Wrap" Text="0.000" VerticalAlignment="Center" InputMethod.IsInputMethodEnabled="False" PreviewTextInput="TextBox_PreviewTextInput" LostFocus="CropRange_LostFocus"/>
                                                     <Label x:Name="roiHeightLabel" Grid.Row="1" Grid.Column="4" Content="-- mm" FontSize="14" Foreground="White" VerticalAlignment="Center"/>
                                                 </Grid>
                                             </Border>
-                                            <StackPanel Margin="5,8,5,0" ToolTip="{x:Static resx:LanguageDict.GlueRoiDescription}">
-                                                <CheckBox x:Name="useGlueRoiCheck" Content="{x:Static resx:LanguageDict.EnableGlueRoi}" FontSize="14" Foreground="White"/>
-                                                <CheckBox x:Name="showGlueRoiCheck" Content="{x:Static resx:LanguageDict.ShowGlueRoi}" FontSize="14" Foreground="White" Margin="0,6,0,0" Checked="ShowGlueRoi_Checked" Unchecked="ShowGlueRoi_Checked"/>
-                                            </StackPanel>
                                             <WrapPanel Margin="5,12,5,0">
                                                 <CheckBox x:Name="useBaseLineDetCheck" Content="{x:Static resx:LanguageDict.useBaseLineDet}" Margin="0,0,12,5" FontSize="14" Foreground="White"/>
                                                 <CheckBox x:Name="useHalfGlueWidthCheck" Content="{x:Static resx:LanguageDict.HalfGlueWidthDetection}" Margin="0,0,0,5" FontSize="14" Foreground="White" IsEnabled="{Binding IsChecked, ElementName=useBaseLineDetCheck}" ToolTip="{x:Static resx:LanguageDict.HalfGlueWidthDescription}" ToolTipService.ShowOnDisabled="True"/>
@@ -496,14 +517,19 @@
                                                 </Grid>
                                             </Border>
                                             <Grid x:Name="imageSetOther" Margin="0,12,0,0">
-                                                    <Label  Content="{x:Static resx:LanguageDict.CameraAndMovementDirectionAngle}" FontSize="14" Foreground="White" HorizontalAlignment="Left" Width="183" Height="55" VerticalAlignment="Top" Margin="5,0,0,0"/>
-                                                    <TextBox x:Name="robotAndCamAngleNumericUpDown" FontSize="14"  HorizontalAlignment="Left" Margin="188,15,0,0" TextWrapping="Wrap" Text="0" Width="75" InputMethod.IsInputMethodEnabled="False" IsEnabled="False" VerticalAlignment="Top" />
-                                                    <CheckBox  x:Name="isUseAngleOptCheck" Content="{x:Static resx:LanguageDict.UseAngleOptimization}" HorizontalAlignment="Left" Margin="5,56,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" />
-                                                    <Button x:Name="runOutLineButton" Content="{x:Static resx:LanguageDict.SingleFrameContourDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,89,0,0" Click="runOutLineButton_Click"/>
-                                                    <Label x:Name="runTimeLabel" Content="-- ms" FontSize="14" Foreground="White" Margin="135,87,0,0" VerticalAlignment="Top" HorizontalAlignment="Left"/>
-                                                    <Button x:Name="get3DDataButton" Content="{x:Static resx:LanguageDict._3DPointCloudExtraction}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,124,0,0" Click="get3DDataButton_Click"/>
-                                                    <Button x:Name="runButton" Content="{x:Static resx:LanguageDict._3DGluingFrameDetection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,159,0,0" Click="runButton_Click2"/>
-                                                    <CheckBox  x:Name="saveCloudPointCheck" Content="{x:Static resx:LanguageDict.SavePointCloud}" HorizontalAlignment="Left" Margin="135,124,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="saveCloudPointCheck_Checked" Unchecked="saveCloudPointCheck_Checked" />
+                                                    <Label Content="融合夹角（0～180°）" FontSize="14" Foreground="White" HorizontalAlignment="Left"
+                                                           VerticalAlignment="Top" Margin="5,0,0,0" Target="{Binding ElementName=fusionRobotAndCamAngle}"/>
+                                                    <TextBox x:Name="fusionRobotAndCamAngle" FontSize="14" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                             Margin="188,2,0,0" Width="75" Text="—" IsReadOnly="True" Focusable="False"/>
+                                                    <Button x:Name="runOutLineButton" Content="{x:Static resx:LanguageDict.SingleFrameContourDet}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,35,0,0" Click="runOutLineButton_Click"/>
+                                                    <Label x:Name="runTimeLabel" Content="-- ms" FontSize="14" Foreground="White" Margin="135,33,0,0" VerticalAlignment="Top" HorizontalAlignment="Left"/>
+                                                    <Button x:Name="get3DDataButton" Content="{x:Static resx:LanguageDict._3DPointCloudExtraction}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,70,0,0" Click="get3DDataButton_Click"/>
+                                                    <Button x:Name="runButton" Content="{x:Static resx:LanguageDict._3DGluingFrameDetection}" FontSize="14" Foreground="White"    HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110" BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="5,105,0,0" Click="runButton_Click2"/>
+                                                    <Button x:Name="runFusionButton" Content="融合截面预览" FontSize="14" Foreground="White"
+                                                            HorizontalAlignment="Left" VerticalAlignment="Top" Height="24" Width="110"
+                                                            BorderBrush="#FFDDDDDD" Background="#FF263851" Margin="135,105,0,0"
+                                                            Click="OpenFusionPreview_Click"/>
+                                                    <CheckBox  x:Name="saveCloudPointCheck" Content="{x:Static resx:LanguageDict.SavePointCloud}" HorizontalAlignment="Left" Margin="135,70,0,0" VerticalAlignment="Top" FontSize="14" Foreground="White" Checked="saveCloudPointCheck_Checked" Unchecked="saveCloudPointCheck_Checked" />
                                             </Grid>
                                         </StackPanel>
                                     </ScrollViewer>
